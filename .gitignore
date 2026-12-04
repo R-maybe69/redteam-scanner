@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Secrets & local config
+.env
+.env.*
+!.env.example
+
+# Runtime cache & generated artifacts
+.cache/
+cache/
+outputs/
+*.pdf
+*.html
+!report/templates/*.html
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,6 @@
+streamlit==1.56.0
+google-genai>=3.7.0
+groq>=1.7.0
+python-dotenv>=1.0.1
+pytest>=8.0.0
+tenacity>=8.2.3,<9.2.0
