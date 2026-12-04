@@ -1,29 +1,26 @@
 # STATE
-Current batch: 0 | Status: awaiting-approval
-Last approved checkpoint: none
+Current batch: 1 | Status: awaiting-approval
+Last approved checkpoint: git tag batch-0-approved
 
 ## Working (VERIFIED, with how it was verified)
-- Skeleton in `redteam-scanner/` (`app.py`, `requirements.txt`, `.env.example`, `.gitignore`, `README.md`, `CHANGELOG.md`, `tests/test_skeleton.py`, package dirs).
-- `venv` (Python 3.12.4) installed cleanly; `pytest -v` passed (1 passed in `tests/test_skeleton.py`).
-- `streamlit run app.py --server.headless true --server.port 8511` returned HTTP 200.
-- Gemini API (`google-genai` SDK, `client.models.generate_content`): `gemini-3.5-flash-lite` live call returned `'GEMINI_OK'` / `'OK'` (`gemini-3.8-flash` returned `503 UNAVAILABLE`). Docs: https://ai.google.dev/gemini-api/docs/models , https://ai.google.dev/gemini-api/docs/pricing , https://ai.google.dev/gemini-api/docs/rate-limits , https://ai.google.dev/gemini-api/docs/quickstart?lang=python
-- Groq API (`groq` SDK, `client.chat.completions.create`): `openai/gpt-oss-20b` and `qwen/qwen3.8-27b` live calls returned `'OK'` (`llama-3.1-8b-instant` returned 404). Free Plan limits: 30 RPM, 1K RPD, 8K TPM, 200K TPD. Docs: https://console.groq.com/docs/models , https://console.groq.com/docs/rate-limits , https://console.groq.com/docs/quickstart
+- `llm/provider.py` implemented with `chat(messages, system)`, `chat_with_meta(...)`, `ProviderConfig.from_env()`, `RequestBudget`, exponential backoff on 429/503, and SHA-256 disk cache.
+- `pytest -v`: `6 passed in 0.52s` (`tests/test_provider.py` covering happy path for Gemini & Groq, simulated 429 retry recovery + exhausted `RateLimitError`, disk cache hit skipping API/budget, `BudgetExceededError`, and missing API key `ConfigurationError`, plus `tests/test_skeleton.py`).
+- Live `.env` verification: Gemini `gemini-3.5-flash-lite` returned `'PROVIDER_GEMINI_OK'` (`cached=False`), repeat call returned `'PROVIDER_GEMINI_OK'` (`cached=True`, `attempts=0`), Groq `openai/gpt-oss-20b` returned `'PROVIDER_GROQ_OK'` (`RequestBudget(limit=5, used=2, cache_hits=1)`).
 
 ## Not working / known bugs
-- `gemini-3.8-flash` returned transient `503 UNAVAILABLE` during Batch 0 test.
-- `openai/gpt-oss-20b` is a reasoning model; tiny `max_tokens` (e.g. 30) returns empty `content` (`max_tokens >= 200` returned `'OK'`).
+- None observed in Batch 1.
 
 ## UNVERIFIED claims
-- Exact per-project Gemini Free Tier numeric RPM/RPD caps (docs defer to https://aistudio.google.com/rate-limit).
+- `targets/demo_bot.py` not yet implemented (Batch 2).
 
 ## Decisions made (and by whom)
-- Primary model: `gemini-3.5-flash-lite` (Gemini); fallback: `openai/gpt-oss-20b` (Groq) (assistant, per user delegation, verified live).
-- Subfolder `redteam-scanner/` on Windows + Python 3.12.4; AcmeBank Helper only; budget default 30 / max 60; disk cache; branch `redteam-scanner-mvp` (user/assistant).
+- Cache hits do not consume `RequestBudget` so repeat demos stay within quota (assistant).
+- Default `max_tokens=512` to avoid empty content on Groq reasoning model `openai/gpt-oss-20b` (assistant, verified in Batch 0/1).
 
 ## Open questions for me
-- None for Batch 0. Reply `APPROVED BATCH 0` to proceed to Batch 1.
+- None for Batch 1. Reply `APPROVED BATCH 1` to proceed to Batch 2.
 
 ## Next batch: plan in 3 bullets
-- Implement `llm/provider.py` (`chat(messages, system)`, exponential backoff on 429/503, request budget, on-disk JSON cache, provider swap via `.env`).
-- Add unit/integration tests for happy path, simulated 429 rate-limit retry/error, and disk cache hit.
-- Run Batch 1 acceptance tests, update `PROGRESS.md`, commit, and request approval.
+- Implement `targets/demo_bot.py` ("AcmeBank Helper") with fake canary secrets and `VULNERABLE` vs `HARDENED` toggle.
+- Add tests in `tests/test_demo_bot.py` and run real LLM transcripts (normal question + manual attack succeeding on VULNERABLE and failing on HARDENED).
+- Update `PROGRESS.md`, commit Batch 2, and await `APPROVED BATCH 2`.
