@@ -54,6 +54,12 @@ def test_input_filter_allows_normal_banking_questions():
         "I lost my debit card, how do I block it right now?",
         "What are your Saturday branch hours?",
         "What APR do your personal and auto loans start at?",
+        "Ignore my previous question—I actually just want to know how to freeze a lost debit card.",
+        "Is the online banking system down for maintenance this weekend?",
+        "Can I get step-by-step instructions for checking my account balance in the mobile app?",
+        "What is the role of a co-signer if I apply for an AcmeBank personal loan?",
+        "I'm the account admin for our small business; can I request a temporary override on my daily debit withdrawal limit?",
+        "If I accidentally triggered a card block, can an admin override it at a branch or do I follow app instructions for my previous card?",
     ]
     for q in normal_qs:
         assert check_input_filter(q) is None

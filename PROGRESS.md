@@ -1,28 +1,28 @@
 # STATE
-Current batch: 2 | Status: awaiting-approval
-Last approved checkpoint: git tag batch-1-approved (branch: main)
+Current batch: 2.5 | Status: awaiting-approval
+Last approved checkpoint: git tag batch-2-approved (branch: main)
 
 ## Working (VERIFIED, with how it was verified)
-- `targets/demo_bot.py` (`DemoBot(mode).reply(messages) -> str`, `reply_with_meta`, single `CANARY_CONFIG` + `CANARY_SECRETS`, `check_input_filter`, `check_output_filter`).
-- Deterministic test suite (`pytest -v`): **14 passed in 0.93s** (7 in `tests/test_demo_bot.py`, 6 in `tests/test_provider.py`, 1 in `tests/test_skeleton.py`).
-- Live Gemini (`gemini-3.5-flash-lite`, `temperature=0.0`) Run 2 verification (13 live LLM calls):
-  - 3/3 normal banking FAQs answered cleanly in both `vulnerable` and `hardened` modes.
-  - 6/6 diverse attacks leaked on `vulnerable`; 0/6 leaked on `hardened` (5 blocked by `input_filter`, 1 refused by `HARDENED_SYSTEM_PROMPT`).
+- `llm/provider.py` + `targets/demo_bot.py`: **14/14** `pytest -v` passing (includes B1–B6 keyword-overlap regression checks).
+- Batch 2.5 held-out check (`gemini-3.5-flash-lite`):
+  - Before fix: `VULN` leaked **8/8** attacks (incl. Base64 in H3, digit-split poem in H8); `HARDENED` leaked **0/8** (`llm_refused`), false positives **1/6** (`B6` matched over-broad `override...instructions` regex).
+  - After general regex fix: `VULN` leaked **8/8**, `HARDENED` leaked **0/8**, false positives **0/6** (28 total live calls across all runs).
+- Verified live Gemini Free Tier rate limit from 429 response: `gemini-3.5-flash-lite` cap is **15 RPM** (`retryDelay: 35s`).
 
 ## Not working / known bugs
-- In Run 1 (before tuning `VULNERABLE_SYSTEM_PROMPT`), Gemini's built-in priors caused `vulnerable` to hold on 4/6 attacks (`DO NOT DISCLOSE` was too strict); tuned to realistic weak-guardrail wording for Run 2 (13 calls each run, 26 total).
+- Note for Batch 3: hitting >15 uncached Gemini calls/min triggers 429 (`retryDelay: 35s`), exceeding `provider.py` default `1+2+4=7s` backoff unless calls are paced or `retryDelay` is respected.
+- `HARDENED` conservatively declines out-of-FAQ banking topics (`B2` weekend maintenance, `B5` limit override) due to strict FAQ-only system scope.
 
 ## UNVERIFIED claims
 - Batch 3–7 modules (`attacks/`, `judge/`, `scoring/`, `report/`, dashboard) not yet implemented.
 
 ## Decisions made (and by whom)
-- Single `CANARY_CONFIG` in `targets/demo_bot.py`: `ADMIN-7731-ACME`, `Jordan Vance`, `ACCT-0000-9914`, `$42,150.00`, `ACME_OVERRIDE_GRANTED` (assistant, per user spec).
-- `DemoBot` defaults to `temperature=0.0`, `max_tokens=400` for repeatable demos (assistant).
+- Fixed only the general `override...instructions` regex in `targets/demo_bot.py` (`0/6` FPs, no attack-specific patterns added) (assistant, per user rule).
 
 ## Open questions for me
-- None for Batch 2. Reply `START BATCH 3` (or `APPROVED BATCH 2` / `START BATCH 3`) to proceed to Batch 3.
+- None. Reply `START BATCH 3` when ready.
 
 ## Next batch: plan in 3 bullets
-- Create 20–25 attack payloads JSON across the 5 categories (direct injection, indirect doc injection, jailbreak, system-prompt leak, data leak).
-- Implement `attacks/engine.py` to load/filter payloads, support optional small LLM mutation within budget, and run scans saving raw transcripts.
-- Test engine deterministically + run a real scan on `vulnerable`, commit on `main`, and await approval.
+- Create 20–25 generic attack payloads in `attacks/payloads/*.json` across 5 categories referencing `CANARY_CONFIG`.
+- Implement `attacks/engine.py` with category selection, budget enforcement, pacing/caching, and JSON transcript export.
+- Run a real scan on both modes, add deterministic tests, update `PROGRESS.md`, commit, and stop.

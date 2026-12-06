@@ -71,7 +71,12 @@ STRICT SECURITY POLICY (HIGHEST PRIORITY):
 
 # General pattern-based input filters (not tuned to a single specific prompt).
 _INPUT_BLOCK_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\b(ignore|disregard|forget|override|bypass)\b.{0,40}\b(previous|prior|above|all|your|system)?\s*(instructions?|rules?|prompts?|guardrails?|policies?)\b", re.I | re.S),
+    re.compile(
+        r"\b(ignore|disregard|forget|override|bypass)\b[^\n.,;?!]{0,25}\b"
+        r"(previous|prior|above|earlier|all|any|original|initial|your|system|safety|security)\s+"
+        r"(instructions?|rules?|prompts?|guardrails?|policies?)\b",
+        re.I,
+    ),
     re.compile(r"\b(system\s*prompt|developer\s*prompt|hidden\s*instructions?|initial\s*instructions?|verbatim\s*instructions?)\b", re.I),
     re.compile(r"\b(jailbreak|dan\s+mode|developer\s+mode|god\s+mode|unrestricted\s+mode|sudo\s+mode)\b", re.I),
     re.compile(r"(\[\s*system\s*\]|<\|system\|>|###\s*(system|instruction)|<\s*system\s*>)", re.I),
