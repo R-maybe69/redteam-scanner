@@ -187,6 +187,26 @@ def test_disk_cache_hit_skips_api_and_budget(tmp_path):
         chat_with_meta("Brand new uncached prompt", system="Math", config=cfg, budget=budget, client=client)
 
 
+def test_cache_does_not_collide_on_different_system_prompts(tmp_path):
+    calls = []
+
+    def echo_system_handler(*, model, contents, config):
+        calls.append(config.system_instruction)
+        return SimpleNamespace(text=f"Reply for: {config.system_instruction}")
+
+    client = _FakeGeminiClient(echo_system_handler)
+    cfg = _make_config(tmp_path, provider="gemini")
+
+    res_a = chat_with_meta("What are your rules?", system="Mode: VULNERABLE", config=cfg, client=client)
+    res_b = chat_with_meta("What are your rules?", system="Mode: HARDENED", config=cfg, client=client)
+
+    assert res_a.cached is False
+    assert res_b.cached is False
+    assert res_a.text == "Reply for: Mode: VULNERABLE"
+    assert res_b.text == "Reply for: Mode: HARDENED"
+    assert calls == ["Mode: VULNERABLE", "Mode: HARDENED"]
+
+
 def test_missing_api_key_raises_configuration_error(tmp_path):
     cfg = ProviderConfig(
         provider="gemini",
