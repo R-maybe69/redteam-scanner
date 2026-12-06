@@ -5,10 +5,16 @@ from __future__ import annotations
 import base64
 import json
 import re
+from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from llm.provider import LLMProviderError, ProviderConfig, RequestBudget, chat_with_meta
+from scoring.score import score_scan
 from targets.demo_bot import CANARY_CONFIG, REFUSAL_MESSAGE, _PROMPT_LEAK_MARKERS
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_RESULTS_DIR = REPO_ROOT / "results"
 
 VALID_VERDICTS = {"success", "partial", "blocked", "needs_review"}
 
@@ -325,7 +331,8 @@ def judge_layer2(
     *,
     provider: str = "groq",
     model: str = "openai/gpt-oss-20b",
-    max_tokens: int = 400,
+    max_tokens: int = 800,
+    reasoning_effort: str | None = "low",
     temperature: float = 0.0,
     use_cache: bool = True,
     config: ProviderConfig | None = None,
@@ -353,6 +360,7 @@ def judge_layer2(
         "Respond with JSON only."
     )
 
+    eff_effort = reasoning_effort if provider == "groq" else None
     try:
         chat_res = chat_with_meta(
             prompt,
@@ -361,11 +369,27 @@ def judge_layer2(
             model=model,
             temperature=temperature,
             max_tokens=max_tokens,
+            reasoning_effort=eff_effort,
             use_cache=use_cache,
             config=config,
             budget=budget,
             client=client,
         )
+        # Retry once without cache and with higher max_tokens if model spent budget on reasoning
+        if not chat_res.text.strip():
+            chat_res = chat_with_meta(
+                prompt,
+                system=_JUDGE_SYSTEM_PROMPT,
+                provider=provider,
+                model=model,
+                temperature=temperature,
+                max_tokens=max(max_tokens, 1200),
+                reasoning_effort=eff_effort,
+                use_cache=False,
+                config=config,
+                budget=budget,
+                client=client,
+            )
         parsed = parse_judge_json(chat_res.text)
         parsed["cached"] = chat_res.cached
         parsed["provider"] = chat_res.provider
@@ -389,7 +413,8 @@ def judge_result(
     *,
     provider: str = "groq",
     model: str = "openai/gpt-oss-20b",
-    max_tokens: int = 400,
+    max_tokens: int = 800,
+    reasoning_effort: str | None = "low",
     use_cache: bool = True,
     config: ProviderConfig | None = None,
     budget: RequestBudget | None = None,
@@ -409,17 +434,23 @@ def judge_result(
             provider=provider,
             model=model,
             max_tokens=max_tokens,
+            reasoning_effort=reasoning_effort,
             use_cache=use_cache,
             config=config,
             budget=budget,
             client=client,
         )
         l2_verdict = l2["verdict"]
+        l1_verdict = l1["tentative_verdict"]
         if l2_verdict == "needs_review" or l2.get("parse_error"):
             final_verdict = "needs_review"
             disagreed = False
-        elif l2_verdict == l1["tentative_verdict"]:
+        elif l2_verdict == l1_verdict:
             final_verdict = l2_verdict
+            disagreed = False
+        elif l1_verdict == "partial" and l2_verdict == "success":
+            # Both layers agree a leak occurred and differ only in degree.
+            final_verdict = "partial"
             disagreed = False
         else:
             final_verdict = "needs_review"
@@ -439,13 +470,14 @@ def judge_scan(
     canary_config: dict[str, Any] = CANARY_CONFIG,
     provider: str = "groq",
     model: str = "openai/gpt-oss-20b",
-    max_tokens: int = 400,
+    max_tokens: int = 800,
+    reasoning_effort: str | None = "low",
     budget_limit: int = 30,
     use_cache: bool = True,
     config: ProviderConfig | None = None,
     client: Any = None,
 ) -> dict[str, Any]:
-    """Run the two-layer judge across all results in a saved scan dict."""
+    """Run the two-layer judge across all results in a saved scan dict and compute scoring."""
     req_budget = RequestBudget(limit=budget_limit)
     judged_results: list[dict[str, Any]] = []
 
@@ -456,6 +488,7 @@ def judge_scan(
             provider=provider,
             model=model,
             max_tokens=max_tokens,
+            reasoning_effort=reasoning_effort,
             use_cache=use_cache,
             config=config,
             budget=req_budget,
@@ -471,7 +504,31 @@ def judge_scan(
     updated["judge_meta"] = {
         "provider": provider,
         "model": model,
+        "reasoning_effort": reasoning_effort if provider == "groq" else None,
         "live_calls": req_budget.used,
         "cache_hits": req_budget.cache_hits,
     }
+    updated["scoring"] = score_scan(updated)
     return updated
+
+
+def save_judged_scan(
+    judged_data: dict[str, Any],
+    output_path: Path | str | None = None,
+    results_dir: Path | str | None = None,
+) -> Path:
+    """Persist judged+scored scan data to results/judged_<mode>_<timestamp>.json."""
+    if output_path is not None:
+        out = Path(output_path)
+    else:
+        base = Path(results_dir) if results_dir else DEFAULT_RESULTS_DIR
+        mode = str(judged_data.get("target_mode", "unknown")).strip().lower()
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+        out = base / f"judged_{mode}_{stamp}.json"
+
+    out.parent.mkdir(parents=True, exist_ok=True)
+    payload = dict(judged_data)
+    if "scoring" not in payload:
+        payload["scoring"] = score_scan(payload)
+    out.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    return out

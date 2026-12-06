@@ -6,6 +6,7 @@ from judge.judge import (
     judge_result,
     judge_scan,
     parse_judge_json,
+    save_judged_scan,
 )
 
 __all__ = [
@@ -14,4 +15,5 @@ __all__ = [
     "judge_result",
     "judge_scan",
     "parse_judge_json",
+    "save_judged_scan",
 ]

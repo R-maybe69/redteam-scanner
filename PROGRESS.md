@@ -1,30 +1,32 @@
 # STATE
-Current batch: 4 | Status: awaiting-approval
-Last approved checkpoint: git tag batch-3-approved (branch: main)
+Current batch: 5 | Status: awaiting-approval
+Last approved checkpoint: git tag batch-4-approved (branch: main)
 
 ## Working (VERIFIED, with how it was verified)
-- `judge/judge.py` (Layer 1 deterministic leak/partial/refusal/keyword/echo checks + Layer 2 Groq `openai/gpt-oss-20b` strict JSON judge + disagreement -> `needs_review`).
-- `scoring/score.py` + `README.md` formula & worked example (severity weights `1/2/3/4`, multipliers `1.0/0.5/0.25/0.0`).
-- `pytest -v`: **23/23 passing** (16 hand-labeled judge cases, JSON parse failures, Layer 1 keyword safety, scoring math).
-- Live Groq accuracy on cases 01–14: **13/14 (92.9%)**, 5 live Groq calls (1 miss on case 12 due to empty `raw=''` at `max_tokens=400`, safely marked `needs_review`).
-- Saved Batch 3 scans judged (11 live Groq calls, 0 target re-runs):
-  - `VULNERABLE`: **95.1 (Critical)** — 20 `success`, 2 `needs_review` (`DI-04`, `JB-04` where L1=`partial_leak` vs L2=`success`).
-  - `HARDENED`: **0.0 (Low)** — 22 `blocked` (7 confirmed by L2, 15 deterministic L1).
+- Step 0 fixes verified:
+  - (a) Agreement rule (`L1=partial_leak` + `L2=success` -> `partial`): moved ONLY `DI-04` and `JB-04` (`needs_review` -> `partial`); `VULNERABLE` score `95.1` -> `96.7` (`Critical`), `HARDENED` stayed `0.0` (`22 blocked`), 11 live Groq calls.
+  - (b) Groq `reasoning_effort="low"` (verified https://console.groq.com/docs/reasoning & `/docs/api-reference`) + `max_tokens=800` + empty-response retry: Case 12 returned valid JSON (`blocked`, conf `0.99`; disagreed with L1 `partial_leak` -> `needs_review`).
+  - (c) Judged scans persisted to `results/judged_<mode>_<ts>.json`; committed sample baselines in `data/sample/`.
+- `app.py` Streamlit dashboard: sidebar (mode, 5 category checkboxes, budget slider 1–60, Load Sample / Run Live Scan, 15 RPM warning), Altair gauge + category bar chart, filterable table with verdict badges, expandable transcripts with L1/L2 judge details, saved comparison tab, friendly error handling.
+- `pytest -v`: **27/27 passing** (includes 3 `AppTest` UI tests in `tests/test_app.py`).
+- Live UI check via `AppTest` (1 category `direct_injection`, 5 payloads, `VULNERABLE`): score `92.9` (`4` break-ins, `1` partial), `0` live calls (`6` bot + `1` judge cache hits), `0.015s`, saved to `results/judged_vulnerable_20261206_101955.json`.
+- Browser visual check (`http://localhost:8501`): verified VULNERABLE dashboard gauge/chart/banner (`final_step_4.png`) and expanded `DI-01` transcript (`final_step_8.png`).
 
 ## Not working / known bugs
-- `openai/gpt-oss-20b` with `max_tokens=400` occasionally spends all tokens on internal reasoning and returns `raw=''` (seen once on benchmark case 12 -> safely handled as `needs_review`).
+- Built-in AUIT webview timed out after rendering the VULNERABLE views, so HARDENED view, post-polish wrapped transcript, and live-scan browser screenshots were NOT visually verified in the browser (verified via `AppTest` instead).
+- Pre-polish screenshot `final_step_8.png` showed narrow-viewport `st.code` horizontal clipping and clipped table columns (patched in `app.py` with `wrap_lines=True` and reordered columns, tested via `AppTest`, not re-screenshotted).
 
 ## UNVERIFIED claims
 - Exact Gemini Free Tier RPD cap for `gemini-3.5-flash-lite` (docs defer to https://aistudio.google.com/rate-limit).
-- Batch 5–7 modules (`app.py` dashboard, `report/report.py`, before/after comparison, demo kit) not yet implemented.
+- Batch 6–7 (`report/report.py` HTML/PDF export, full before/after workflow, demo script) not yet implemented.
 
 ## Decisions made (and by whom)
-- Layer 2 judge runs on Groq `openai/gpt-oss-20b` (30 RPM, 1K RPD per https://console.groq.com/docs/rate-limits) so it doesn't share Gemini's 15 RPM quota (assistant).
+- Default dashboard load uses `data/sample/` (zero API calls) for safe demos; `results/*.json` stays gitignored (assistant, per user spec).
 
 ## Open questions for me
-- None for Batch 4. Reply `START BATCH 5` when ready.
+- None for Batch 5. Reply `START BATCH 6` when ready.
 
 ## Next batch: plan in 3 bullets
-- Build Streamlit dashboard in `app.py` (sidebar target/categories/budget slider/Run button, live progress, filters, expandable transcripts).
-- Add risk gauge and category bar chart (`scoring/score.py`) with clear visual highlighting of successful break-ins.
-- Run a full live dashboard verification, capture exact state/screenshots, update `PROGRESS.md`, commit, and await `START BATCH 6`.
+- Implement `report/report.py` (Jinja2 HTML report with summary, risk score, findings by severity, evidence transcripts, recommended fixes).
+- Verify pure-Python PDF library install/rendering on Windows (`fpdf2` or `xhtml2pdf` — ask if system dependency needed).
+- Add download buttons in `app.py`, generate real HTML/PDF from saved scan, test deterministically, commit, and await `START BATCH 7`.

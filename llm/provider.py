@@ -134,8 +134,9 @@ def _cache_key(
     messages: list[dict[str, str]],
     temperature: float,
     max_tokens: int,
+    reasoning_effort: str | None = None,
 ) -> str:
-    payload = {
+    payload: dict[str, Any] = {
         "provider": provider,
         "model": model,
         "system": system,
@@ -143,6 +144,8 @@ def _cache_key(
         "temperature": temperature,
         "max_tokens": max_tokens,
     }
+    if reasoning_effort is not None:
+        payload["reasoning_effort"] = reasoning_effort
     encoded = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
@@ -211,6 +214,7 @@ def _call_gemini(
     system: str,
     temperature: float,
     max_tokens: int,
+    reasoning_effort: str | None = None,
     client: Any = None,
 ) -> str:
     if client is None and not api_key:
@@ -248,6 +252,7 @@ def _call_groq(
     system: str,
     temperature: float,
     max_tokens: int,
+    reasoning_effort: str | None = None,
     client: Any = None,
 ) -> str:
     if client is None and not api_key:
@@ -262,12 +267,16 @@ def _call_groq(
         full_messages.append({"role": "system", "content": system})
     full_messages.extend(messages)
 
-    response = sdk_client.chat.completions.create(
-        model=model,
-        messages=full_messages,
-        temperature=temperature,
-        max_tokens=max_tokens,
-    )
+    kwargs: dict[str, Any] = {
+        "model": model,
+        "messages": full_messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    if reasoning_effort is not None:
+        kwargs["reasoning_effort"] = reasoning_effort
+
+    response = sdk_client.chat.completions.create(**kwargs)
     return (response.choices[0].message.content or "").strip()
 
 
@@ -279,6 +288,7 @@ def chat_with_meta(
     model: str | None = None,
     temperature: float = 0.2,
     max_tokens: int = 512,
+    reasoning_effort: str | None = None,
     use_cache: bool = True,
     max_retries: int = 3,
     base_delay: float = 1.0,
@@ -305,7 +315,15 @@ def chat_with_meta(
         active_model = DEFAULT_GROQ_MODEL if active_provider == "groq" else DEFAULT_GEMINI_MODEL
 
     norm_messages = _normalize_messages(messages)
-    key = _cache_key(active_provider, active_model, system, norm_messages, temperature, max_tokens)
+    key = _cache_key(
+        active_provider,
+        active_model,
+        system,
+        norm_messages,
+        temperature,
+        max_tokens,
+        reasoning_effort=reasoning_effort,
+    )
 
     if use_cache:
         cached = _read_cache(cfg.cache_dir, key)
@@ -341,13 +359,14 @@ def chat_with_meta(
                 system=system,
                 temperature=temperature,
                 max_tokens=max_tokens,
+                reasoning_effort=reasoning_effort,
                 client=client,
             )
             if after_live_call is not None:
                 after_live_call()
             if budget is not None:
                 budget.record_live_call()
-            if use_cache:
+            if use_cache and text:
                 _write_cache(cfg.cache_dir, key, active_provider, active_model, text)
             return ChatResult(
                 text=text,
