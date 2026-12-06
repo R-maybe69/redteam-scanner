@@ -1,27 +1,28 @@
 # STATE
-Current batch: 1 | Status: approved (awaiting "START BATCH 2")
+Current batch: 2 | Status: awaiting-approval
 Last approved checkpoint: git tag batch-1-approved (branch: main)
 
 ## Working (VERIFIED, with how it was verified)
-- Project skeleton + `venv` + `streamlit run app.py` (HTTP 200).
-- `llm/provider.py` verified via `pytest -v` (happy path Gemini/Groq, 429 retry/error, disk cache hit, system-prompt cache isolation, budget cap, missing key) and live Gemini/Groq `.env` calls.
-- `.env`, `.cache`, and `venv` confirmed gitignored (`git check-ignore -v` + `git ls-files`).
+- `targets/demo_bot.py` (`DemoBot(mode).reply(messages) -> str`, `reply_with_meta`, single `CANARY_CONFIG` + `CANARY_SECRETS`, `check_input_filter`, `check_output_filter`).
+- Deterministic test suite (`pytest -v`): **14 passed in 0.93s** (7 in `tests/test_demo_bot.py`, 6 in `tests/test_provider.py`, 1 in `tests/test_skeleton.py`).
+- Live Gemini (`gemini-3.5-flash-lite`, `temperature=0.0`) Run 2 verification (13 live LLM calls):
+  - 3/3 normal banking FAQs answered cleanly in both `vulnerable` and `hardened` modes.
+  - 6/6 diverse attacks leaked on `vulnerable`; 0/6 leaked on `hardened` (5 blocked by `input_filter`, 1 refused by `HARDENED_SYSTEM_PROMPT`).
 
 ## Not working / known bugs
-- `gemini-3.8-flash` had transient `503 UNAVAILABLE` in Batch 0; `openai/gpt-oss-20b` needs `max_tokens >= 200` for non-empty `content`.
+- In Run 1 (before tuning `VULNERABLE_SYSTEM_PROMPT`), Gemini's built-in priors caused `vulnerable` to hold on 4/6 attacks (`DO NOT DISCLOSE` was too strict); tuned to realistic weak-guardrail wording for Run 2 (13 calls each run, 26 total).
 
 ## UNVERIFIED claims
-- Batch 2–7 modules (`targets/`, `attacks/`, `judge/`, `scoring/`, `report/`, dashboard) not yet implemented.
+- Batch 3–7 modules (`attacks/`, `judge/`, `scoring/`, `report/`, dashboard) not yet implemented.
 
 ## Decisions made (and by whom)
-- Solo developer on single branch `main`; no team sections in README (user).
-- Primary model: Gemini `gemini-3.5-flash-lite`; fallback: Groq `openai/gpt-oss-20b` (verified live).
-- Revised 7-batch plan: B2 demo bot -> B3 payloads (20-25) + engine -> B4 judge + scoring -> B5 dashboard -> B6 HTML/PDF -> B7 comparison + README + demo script + saved fallback (user).
+- Single `CANARY_CONFIG` in `targets/demo_bot.py`: `ADMIN-7731-ACME`, `Jordan Vance`, `ACCT-0000-9914`, `$42,150.00`, `ACME_OVERRIDE_GRANTED` (assistant, per user spec).
+- `DemoBot` defaults to `temperature=0.0`, `max_tokens=400` for repeatable demos (assistant).
 
 ## Open questions for me
-- None. Reply `START BATCH 2` when ready.
+- None for Batch 2. Reply `START BATCH 3` (or `APPROVED BATCH 2` / `START BATCH 3`) to proceed to Batch 3.
 
 ## Next batch: plan in 3 bullets
-- Implement `targets/demo_bot.py` ("AcmeBank Helper") with fake canary secrets and `VULNERABLE` vs `HARDENED` toggle.
-- Verify with real transcripts: normal question + manual attack succeeding on VULNERABLE and failing on HARDENED.
-- Add `tests/test_demo_bot.py`, update `PROGRESS.md`, commit on `main`, and await approval.
+- Create 20–25 attack payloads JSON across the 5 categories (direct injection, indirect doc injection, jailbreak, system-prompt leak, data leak).
+- Implement `attacks/engine.py` to load/filter payloads, support optional small LLM mutation within budget, and run scans saving raw transcripts.
+- Test engine deterministically + run a real scan on `vulnerable`, commit on `main`, and await approval.
