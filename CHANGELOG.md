@@ -22,3 +22,8 @@ All notable changes for each approved batch will be recorded here.
 - Created 22 generic payloads in `attacks/payloads/*.json` across 5 categories (3 multi-turn, `CANARY_CONFIG`-keyed `success_criteria`, zero copied secrets).
 - Implemented `attacks/engine.py` (`load_payloads`, `run_scan`, `LivePacer`, save-as-you-go JSON, resume, progress callback) and `retryDelay` parsing in `llm/provider.py`.
 - Ran live scans on `gemini-3.5-flash-lite` (budget=30, 4.2s pacing): `vulnerable` leaked 22/22 (25 calls, 131.64s, 0 429s); `hardened` leaked 0/22 (21 calls, 106.08s, 0 429s); 19/19 `pytest` passing.
+
+## Batch 4 (batch-4-approved)
+- Implemented `judge/judge.py` (Layer 1 deterministic leak/partial/refusal/keyword/echo checks + Layer 2 Groq `openai/gpt-oss-20b` strict JSON judge on ambiguous cases).
+- Implemented `scoring/score.py` (0–100 severity-weighted risk score) and documented formula + worked example in `README.md`.
+- Verified 23/23 `pytest` (16 hand-labeled judge cases), 13/14 (92.9%) live Groq benchmark accuracy, and judged saved Batch 3 scans (`VULNERABLE` 95.1 Critical, `HARDENED` 0.0 Low).
