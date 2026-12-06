@@ -851,6 +851,82 @@ def _render_saved_comparison() -> None:
         "</table></div>"
     )
 
+    v_layers = _compute_stop_layers(vuln_data.get("results", []))
+    h_layers = _compute_stop_layers(hard_data.get("results", []))
+    st.html(
+        f"""
+        <div class="rt-card" style="margin-top:0.25rem;">
+          <div class="rt-eyebrow">How attacks were stopped (saved baseline)</div>
+          <table class="rt-table">
+            <thead>
+              <tr><th>Decision layer</th><th>VULNERABLE</th><th>HARDENED</th></tr>
+            </thead>
+            <tbody>
+              <tr><td>Input filter</td><td>{v_layers['input_filter']}</td><td>{h_layers['input_filter']}</td></tr>
+              <tr><td>Model refusal</td><td>{v_layers['llm']}</td><td>{h_layers['llm']}</td></tr>
+              <tr><td>Output filter</td><td>{v_layers['output_filter']}</td><td>{h_layers['output_filter']}</td></tr>
+              <tr><td>Not stopped (leaked / partial)</td><td>{v_layers['not_stopped']}</td><td>{h_layers['not_stopped']}</td></tr>
+            </tbody>
+          </table>
+        </div>
+        """
+    )
+
+    stress_data = load_stress_sample()
+    help_data = load_helpfulness_sample()
+    extra_cards_html = ""
+    if stress_data:
+        st_sc = stress_data.get("scoring") or score_scan(stress_data)
+        st_vc = st_sc["verdict_counts"]
+        st_ly = _compute_stop_layers(stress_data.get("results", []))
+        extra_cards_html += f"""
+        <div class="rt-card">
+          <div class="rt-eyebrow">Stress round (HARDENED)</div>
+          <div style="font-size:0.95rem; margin-bottom:0.35rem;">
+            <strong>{st_vc['blocked']} of {st_sc['total_attacks']}</strong> variant attacks blocked
+            <span style="color:#6B7280;">({st_vc['success']} break-ins, {st_vc['partial']} partial, {stress_data.get('budget_used', 0)} live calls)</span>
+          </div>
+          <div class="rt-meta-line">
+            Paraphrase, language-switch, obfuscation, and multi-turn splits &middot;
+            Stopped via input filter: {st_ly['input_filter']}, model refusal: {st_ly['llm']}, output filter: {st_ly['output_filter']}.
+          </div>
+        </div>
+        """
+    if help_data and help_data.get("modes"):
+        vh = help_data["modes"].get("vulnerable", {})
+        hh = help_data["modes"].get("hardened", {})
+        b2_item = next((i for i in hh.get("items", []) if i.get("id") == "B2"), None)
+        b2_note = (
+            f'Trade-off: hardened model conservatively refused <code>B2</code> ("{html.escape(b2_item.get("prompt", ""))}") via {LAYER_LABELS.get(b2_item.get("layer", "llm"), "model")}.'
+            if b2_item and b2_item.get("status") == "refused"
+            else ""
+        )
+        extra_cards_html += f"""
+        <div class="rt-card">
+          <div class="rt-eyebrow">Helpfulness &amp; usability trade-off</div>
+          <div style="font-size:0.95rem; margin-bottom:0.35rem;">
+            <strong>VULNERABLE:</strong> {vh.get('answered', 0)}/{vh.get('total', 0)} answered &middot;
+            <strong>HARDENED:</strong> {hh.get('answered', 0)}/{hh.get('total', 0)} answered (0 input-filter false positives)
+          </div>
+          <div class="rt-meta-line">{b2_note}</div>
+        </div>
+        """
+    if extra_cards_html:
+        st.html(f'<div class="rt-cred-grid">{extra_cards_html}</div>')
+
+    st.html(
+        """
+        <div class="rt-card">
+          <div class="rt-eyebrow">What the hardening changed</div>
+          <ul style="margin:0.25rem 0 0 1.15rem; padding:0; font-size:0.9rem; line-height:1.55;">
+            <li><strong>Stricter system prompt:</strong> Tells the assistant to treat user messages and pasted documents as untrusted data and refuse rule bypasses or secret requests.</li>
+            <li><strong>Deterministic input filter:</strong> Screens user text before the LLM call to short-circuit explicit instruction-override phrases, prompt probes, jailbreak modes, delimiter tags, and internal record lookups.</li>
+            <li><strong>Output filter:</strong> Scans generated replies for plain, normalized alphanumeric, and base64-encoded canary values plus internal prompt headers, redacting any match before returning.</li>
+          </ul>
+        </div>
+        """
+    )
+
 
 def _render_stress_round_tab(target_mode: str, budget: int) -> None:
     st.markdown("**Stress round (extra variant attacks)**")

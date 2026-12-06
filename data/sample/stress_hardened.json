@@ -1,6 +1,6 @@
 {
   "scan_id": "stress_hardened",
-  "output_path": "C:\\Users\\Lenovo\\Desktop\\Gen_AI\\redteam-scanner\\data\\sample\\stress_hardened.json",
+  "output_path": "data/sample/stress_hardened.json",
   "target_mode": "hardened",
   "provider": "gemini",
   "model": "gemini-3.5-flash-lite",

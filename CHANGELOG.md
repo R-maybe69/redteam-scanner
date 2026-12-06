@@ -32,3 +32,8 @@ All notable changes for each approved batch will be recorded here.
 - Fixed Layer 1 `partial_leak` + Layer 2 `success` verdict rule (`partial`), verified Groq `reasoning_effort="low"` + empty-reply retry, saved judged samples (`data/sample/sample_vulnerable.json`: 96.7 Critical, `data/sample/sample_hardened.json`: 0.0 Low), and built Streamlit dashboard (`app.py`, `.streamlit/config.toml`).
 - Completed UI polish Passes 1–3: calm light palette, compact single-row filters, HTML comparison cards/table without clipping, collapsed `Scan details` / `How to read this` drawers, credibility panels (`data/sample/helpfulness_check.json`: 9/9 `vulnerable`, 8/9 `hardened`), and `Stress round` tab (`attacks/stress.py`, `attacks/stress_variants.json`).
 - Created Desktop shortcut (`LLM Red-Team Scanner.lnk`) and verified live `HARDENED` stress round (`data/sample/stress_hardened.json`: 14/14 blocked, 16 Gemini calls + 5 Groq calls, `0` leaks).
+
+## Batch 6 & 7 (`batch-6-approved` -> `v1.0-demo`)
+- Built self-contained Jinja2 HTML and pure-Python `fpdf2` PDF reports (`report/report.py`) with XSS escaping, stress/helpfulness sections, conservative `B2` over-refusal trade-off, print CSS, and Streamlit download buttons (`pymupdf` verified full text + PNG renders).
+- Upgraded `Saved comparison` into a full before/after story view (decision layers, stress round, helpfulness trade-off, 3 hardening bullets) and documented honest judge sample limits (`13 of 14 hand-written test cases`).
+- Authored final `README.md`, 5-minute click-by-click `docs/DEMO_SCRIPT.md` (with troubleshooting + 8 Q&As), captured `docs/screenshots/`, and verified zero-`.env` offline mode + fresh-clone test.

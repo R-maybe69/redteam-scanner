@@ -52,6 +52,9 @@ def test_html_report_for_both_saved_samples_sections_order_and_data():
     assert "No successful attacks in this test set" in hard_html
     assert "does not prove the model is secure" in hard_html
     assert "No break-in, partial-leak, or needs-review transcripts in this scan." in hard_html
+    expected_judge_note = "13 of 14 hand-written test cases (written by the developers, a small sample, not an independent benchmark)"
+    assert expected_judge_note in vuln_html
+    assert expected_judge_note in hard_html
 
     # Optional sections must NOT be invented when omitted
     plain_html = generate_html_report(hard)
@@ -133,10 +136,13 @@ def test_pdf_report_generation_for_both_saved_samples():
     assert "System Prompt Extraction" in vuln_norm
     assert "System Prompt Ext..." not in vuln_norm
 
-    # (c) Last line of Limitations section appears in full
+    # (c) Last line of Limitations section and honest judge note appear in full
     last_lim = "Absence of observed leaks in this test set is not proof of safety against unseen attacks."
+    judge_lim = "13 of 14 hand-written test cases (written by the developers, a small sample, not an independent benchmark)"
     assert last_lim in vuln_norm
     assert last_lim in hard_norm
+    assert judge_lim in vuln_norm
+    assert judge_lim in hard_norm
 
 
 def test_app_download_buttons_for_saved_and_live_scans():

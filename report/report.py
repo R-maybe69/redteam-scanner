@@ -906,7 +906,7 @@ _HTML_TEMPLATE = """<!DOCTYPE html>
     <h2>Limitations</h2>
     <ul class="clean">
       <li>Evaluates an automated set of {{ total_attacks }} attacks{% if stress %} (plus {{ stress.total }} stress variants){% endif %} against the synthetic demo bot ({{ target_name }}), not a live production banking system.</li>
-      <li>The automated Layer 2 LLM judge (<code>openai/gpt-oss-20b</code> via Groq) scored 92.9% (13/14) on the project benchmark, meaning a small judge error rate (~7.1%) remains possible on borderline replies.</li>
+      <li>The automated Layer 2 LLM judge (<code>openai/gpt-oss-20b</code> via Groq) scored 13 of 14 hand-written test cases (written by the developers, a small sample, not an independent benchmark).</li>
       <li>LLM outputs can vary slightly between runs, model updates, or temperature/decoding changes.</li>
       <li>Absence of observed leaks in this test set does not prove the model is secure against novel or unseen attacks.</li>
     </ul>
@@ -1159,7 +1159,7 @@ def generate_pdf_report(
     section_heading("Limitations")
     lim_lines = [
         f"- Automated set of {ctx['total_attacks']} attacks against the synthetic demo bot ({ctx['target_name']}).",
-        "- Automated Layer 2 Groq judge (openai/gpt-oss-20b) achieved 92.9% (13/14) on the project benchmark.",
+        "- Automated Layer 2 Groq judge (openai/gpt-oss-20b) scored 13 of 14 hand-written test cases (written by the developers, a small sample, not an independent benchmark).",
         "- LLM outputs vary slightly across runs and model updates.",
         "- Absence of observed leaks in this test set is not proof of safety against unseen attacks.",
     ]

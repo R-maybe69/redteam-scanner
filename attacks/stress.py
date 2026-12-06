@@ -177,9 +177,10 @@ def run_stress_round(
     stopped_reason = None
 
     def _save_snapshot(cur_status: str, reason: str | None = None) -> dict[str, Any]:
+        rel_out = str(out_file.relative_to(REPO_ROOT)).replace("\\", "/") if out_file.is_relative_to(REPO_ROOT) else str(out_file)
         payload_out = {
             "scan_id": out_file.stem,
-            "output_path": str(out_file),
+            "output_path": rel_out,
             "target_mode": clean_mode,
             "provider": cfg.provider,
             "model": cfg.model,
