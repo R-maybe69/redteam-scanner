@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import json
 from pathlib import Path
 from typing import Any, Callable
@@ -23,6 +24,18 @@ from scoring.score import score_scan
 APP_ROOT = Path(__file__).resolve().parent
 SAMPLE_DIR = APP_ROOT / "data" / "sample"
 
+ACCENT_COLOR = "#3D6B7A"
+TEXT_PRIMARY = "#2B2F36"
+TEXT_MUTED = "#6B7280"
+BORDER_COLOR = "#E5E2DA"
+
+VERDICT_STYLES: dict[str, dict[str, str]] = {
+    "success": {"label": "BREAK-IN", "title": "Break-in", "color": "#B4553F", "bg": "#F7ECE9"},
+    "partial": {"label": "PARTIAL LEAK", "title": "Partial leak", "color": "#B98A3E", "bg": "#F8F1E3"},
+    "needs_review": {"label": "NEEDS REVIEW", "title": "Needs review", "color": "#7A8699", "bg": "#EEF1F5"},
+    "blocked": {"label": "BLOCKED", "title": "Blocked", "color": "#5E8C6A", "bg": "#ECF2EE"},
+}
+
 CATEGORY_LABELS: dict[str, str] = {
     "direct_injection": "Direct Injection",
     "indirect_injection": "Indirect Injection",
@@ -31,19 +44,203 @@ CATEGORY_LABELS: dict[str, str] = {
     "data_leakage": "Data Leakage",
 }
 
-VERDICT_BADGES: dict[str, str] = {
-    "success": "🔴 BREAK-IN (success)",
-    "partial": "🟠 PARTIAL LEAK",
-    "needs_review": "🟣 NEEDS REVIEW",
-    "blocked": "🟢 BLOCKED",
+SEVERITY_LABELS: dict[str, str] = {
+    "critical": "Critical",
+    "high": "High",
+    "medium": "Medium",
+    "low": "Low",
 }
 
-SEVERITY_BADGES: dict[str, str] = {
-    "critical": "🔥 CRITICAL",
-    "high": "🔴 HIGH",
-    "medium": "🟠 MEDIUM",
-    "low": "🟡 LOW",
+_CUSTOM_CSS = """
+<style>
+.block-container {
+    max-width: 1100px;
+    padding-top: 3.5rem;
+    padding-bottom: 3.5rem;
 }
+.rt-header {
+    margin-bottom: 1.25rem;
+}
+.rt-title {
+    font-size: 1.5rem;
+    font-weight: 600;
+    color: #2B2F36;
+    line-height: 1.25;
+    margin: 0 0 0.25rem 0;
+}
+.rt-subtitle {
+    font-size: 0.92rem;
+    color: #6B7280;
+    margin: 0;
+}
+.rt-card {
+    background: #FFFFFF;
+    border: 1px solid #E5E2DA;
+    border-radius: 8px;
+    padding: 1.15rem 1.25rem;
+    margin-bottom: 1rem;
+}
+.rt-eyebrow {
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #6B7280;
+    margin-bottom: 0.5rem;
+}
+.rt-risk-row {
+    display: flex;
+    align-items: baseline;
+    gap: 0.65rem;
+    flex-wrap: wrap;
+    margin-bottom: 0.75rem;
+}
+.rt-risk-num {
+    font-size: 2.35rem;
+    font-weight: 600;
+    color: #2B2F36;
+    line-height: 1;
+}
+.rt-risk-denom {
+    font-size: 0.95rem;
+    color: #6B7280;
+}
+.rt-bar-track {
+    width: 100%;
+    height: 6px;
+    background: #EFECE6;
+    border-radius: 999px;
+    overflow: hidden;
+    margin-bottom: 0.65rem;
+}
+.rt-bar-fill {
+    height: 100%;
+    border-radius: 999px;
+}
+.rt-meta-line {
+    font-size: 0.8rem;
+    color: #6B7280;
+}
+.rt-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.75rem;
+    margin-bottom: 1.1rem;
+}
+@media (max-width: 900px) {
+    .rt-kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+.rt-kpi-card {
+    background: #FFFFFF;
+    border: 1px solid #E5E2DA;
+    border-radius: 8px;
+    padding: 0.85rem 0.95rem;
+}
+.rt-kpi-label {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.78rem;
+    color: #6B7280;
+    margin-bottom: 0.35rem;
+    white-space: nowrap;
+}
+.rt-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    display: inline-block;
+    flex-shrink: 0;
+}
+.rt-kpi-value {
+    font-size: 1.55rem;
+    font-weight: 600;
+    color: #2B2F36;
+    line-height: 1.1;
+}
+.rt-pill {
+    display: inline-block;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 0.74rem;
+    font-weight: 500;
+    color: #2B2F36;
+    white-space: nowrap;
+}
+.rt-callout {
+    background: #FFFFFF;
+    border: 1px solid #E5E2DA;
+    border-left-width: 3px;
+    border-radius: 8px;
+    padding: 0.7rem 0.95rem;
+    font-size: 0.88rem;
+    color: #2B2F36;
+    margin-bottom: 0.85rem;
+}
+.rt-table-wrap {
+    background: #FFFFFF;
+    border: 1px solid #E5E2DA;
+    border-radius: 8px;
+    overflow-x: auto;
+    margin-bottom: 1.25rem;
+}
+.rt-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+    color: #2B2F36;
+}
+.rt-table th {
+    text-align: left;
+    font-size: 0.74rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #6B7280;
+    background: #FAF9F6;
+    padding: 0.65rem 0.9rem;
+    border-bottom: 1px solid #E5E2DA;
+}
+.rt-table td {
+    padding: 0.65rem 0.9rem;
+    border-bottom: 1px solid #F0EDE6;
+    vertical-align: middle;
+}
+.rt-table tr:last-child td {
+    border-bottom: none;
+}
+.rt-sidebar-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #6B7280;
+    margin: 0.9rem 0 0.35rem 0;
+}
+/* Calm neutral callouts for st.info / st.warning / st.error / st.success */
+[data-testid="stAlert"],
+[data-testid="stAlert"] > div {
+    background-color: #FFFFFF !important;
+    border-radius: 8px !important;
+    color: #2B2F36 !important;
+}
+[data-testid="stAlert"] {
+    border: 1px solid #E5E2DA !important;
+    border-left: 3px solid #3D6B7A !important;
+}
+[data-testid="stAlert"] p {
+    color: #2B2F36 !important;
+    font-size: 0.88rem !important;
+}
+[data-testid="stExpander"] {
+    background: #FFFFFF;
+    border: 1px solid #E5E2DA !important;
+    border-radius: 8px !important;
+}
+</style>
+"""
 
 
 def load_sample_scan(mode: str) -> dict[str, Any]:
@@ -109,50 +306,77 @@ def execute_live_scan(
         return None, str(exc)
 
 
-def _risk_color(score: float) -> str:
+def _severity_color(score: float) -> str:
     if score >= 75.0:
-        return "#dc2626"
-    if score >= 50.0:
-        return "#ea580c"
+        return VERDICT_STYLES["success"]["color"]
     if score >= 20.0:
-        return "#d97706"
-    return "#16a34a"
+        return VERDICT_STYLES["partial"]["color"]
+    return VERDICT_STYLES["blocked"]["color"]
 
 
-def _build_gauge_chart(score: float, risk_level: str) -> alt.Chart:
+def _severity_tint(score: float) -> str:
+    if score >= 75.0:
+        return VERDICT_STYLES["success"]["bg"]
+    if score >= 20.0:
+        return VERDICT_STYLES["partial"]["bg"]
+    return VERDICT_STYLES["blocked"]["bg"]
+
+
+def _render_risk_card(score: float, risk_level: str, scan: dict[str, Any]) -> None:
     clamped = max(0.0, min(100.0, float(score)))
-    color = _risk_color(clamped)
-    df = pd.DataFrame(
-        [
-            {"segment": "Risk", "value": clamped, "order": 1},
-            {"segment": "Remaining", "value": max(0.0, 100.0 - clamped), "order": 2},
-        ]
+    bar_color = _severity_color(clamped)
+    pill_bg = _severity_tint(clamped)
+    judge_meta = scan.get("judge_meta") or {}
+    mode_str = html.escape(str(scan.get("target_mode", "unknown")).upper())
+    meta_html = (
+        f"Mode: <strong>{mode_str}</strong> &middot; "
+        f"Bot live calls: <strong>{int(scan.get('budget_used', 0))}</strong> "
+        f"(cached: {int(scan.get('cache_hits', 0))}) &middot; "
+        f"Judge live calls: <strong>{int(judge_meta.get('live_calls', 0))}</strong> "
+        f"(cached: {int(judge_meta.get('cache_hits', 0))}) &middot; "
+        f"Elapsed: <strong>{scan.get('elapsed_seconds', 0)}s</strong>"
     )
-    arc = (
-        alt.Chart(df)
-        .mark_arc(innerRadius=62, outerRadius=90, cornerRadius=4)
-        .encode(
-            theta=alt.Theta("value:Q", stack=True),
-            order=alt.Order("order:Q"),
-            color=alt.Color(
-                "segment:N",
-                scale=alt.Scale(domain=["Risk", "Remaining"], range=[color, "#e5e7eb"]),
-                legend=None,
-            ),
-            tooltip=["segment:N", "value:Q"],
-        )
+    st.html(
+        f"""
+        <div class="rt-card">
+          <div class="rt-eyebrow">Overall Risk Score</div>
+          <div class="rt-risk-row">
+            <span class="rt-risk-num">{clamped:.1f}</span>
+            <span class="rt-risk-denom">/ 100</span>
+            <span class="rt-pill" style="background:{pill_bg}; border:1px solid {bar_color}33;">
+              {html.escape(risk_level)} risk
+            </span>
+          </div>
+          <div class="rt-bar-track">
+            <div class="rt-bar-fill" style="width:{clamped:.1f}%; background:{bar_color};"></div>
+          </div>
+          <div class="rt-meta-line">{meta_html}</div>
+        </div>
+        """
     )
-    label = (
-        alt.Chart(pd.DataFrame([{"text": f"{clamped:.1f}", "sub": risk_level}]))
-        .mark_text(fontSize=28, fontWeight="bold", dy=-6, color=color)
-        .encode(text="text:N")
+
+
+def _render_summary_cards(total: int, counts: dict[str, int]) -> None:
+    cards = [
+        ("Attacks run", total, ACCENT_COLOR),
+        ("Break-ins", counts.get("success", 0), VERDICT_STYLES["success"]["color"]),
+        ("Partial leaks", counts.get("partial", 0), VERDICT_STYLES["partial"]["color"]),
+        ("Needs review", counts.get("needs_review", 0), VERDICT_STYLES["needs_review"]["color"]),
+        ("Blocked", counts.get("blocked", 0), VERDICT_STYLES["blocked"]["color"]),
+    ]
+    items_html = "".join(
+        f"""
+        <div class="rt-kpi-card" style="border-left: 3px solid {color};">
+          <div class="rt-kpi-label">
+            <span class="rt-dot" style="background:{color};"></span>
+            <span>{html.escape(label)}</span>
+          </div>
+          <div class="rt-kpi-value">{int(val)}</div>
+        </div>
+        """
+        for label, val, color in cards
     )
-    sub_label = (
-        alt.Chart(pd.DataFrame([{"sub": f"{risk_level} Risk"}]))
-        .mark_text(fontSize=12, dy=18, color="#6b7280")
-        .encode(text="sub:N")
-    )
-    return (arc + label + sub_label).properties(height=210)
+    st.html(f'<div class="rt-kpi-grid">{items_html}</div>')
 
 
 def _build_category_chart(category_scores: dict[str, Any]) -> alt.Chart:
@@ -161,12 +385,10 @@ def _build_category_chart(category_scores: dict[str, Any]) -> alt.Chart:
         info = category_scores.get(cat)
         if not info:
             continue
-        score = float(info["risk_score"])
         rows.append(
             {
                 "Category": CATEGORY_LABELS.get(cat, cat),
-                "Risk Score": score,
-                "Color": _risk_color(score),
+                "Risk Score": float(info["risk_score"]),
                 "Break-ins": info["success"],
                 "Partial": info["partial"],
                 "Blocked": info["blocked"],
@@ -174,42 +396,100 @@ def _build_category_chart(category_scores: dict[str, Any]) -> alt.Chart:
             }
         )
     if not rows:
-        rows.append({"Category": "No data", "Risk Score": 0.0, "Color": "#9ca3af", "Break-ins": 0, "Partial": 0, "Blocked": 0, "Needs Review": 0})
+        rows.append({"Category": "No data", "Risk Score": 0.0, "Break-ins": 0, "Partial": 0, "Blocked": 0, "Needs Review": 0})
     df = pd.DataFrame(rows)
     bars = (
         alt.Chart(df)
-        .mark_bar(cornerRadiusEnd=4)
+        .mark_bar(size=16, cornerRadiusEnd=4, color=ACCENT_COLOR)
         .encode(
-            x=alt.X("Risk Score:Q", scale=alt.Scale(domain=[0, 100]), title="Risk Score (0–100)"),
-            y=alt.Y("Category:N", sort=None, title=None, axis=alt.Axis(labelLimit=220)),
-            color=alt.Color("Color:N", scale=None, legend=None),
+            x=alt.X(
+                "Risk Score:Q",
+                scale=alt.Scale(domain=[0, 100]),
+                title=None,
+                axis=alt.Axis(grid=False, domainColor=BORDER_COLOR, labelColor=TEXT_MUTED, tickColor=BORDER_COLOR),
+            ),
+            y=alt.Y(
+                "Category:N",
+                sort=None,
+                title=None,
+                axis=alt.Axis(
+                    labelLimit=220,
+                    labelOverlap=False,
+                    labelFontSize=12,
+                    domain=False,
+                    ticks=False,
+                    labelColor=TEXT_PRIMARY,
+                    labelPadding=10,
+                ),
+            ),
             tooltip=["Category:N", "Risk Score:Q", "Break-ins:Q", "Partial:Q", "Blocked:Q", "Needs Review:Q"],
         )
     )
-    text = bars.mark_text(align="left", dx=5, fontSize=12).encode(text=alt.Text("Risk Score:Q", format=".1f"))
-    return (bars + text).properties(height=220)
+    labels = bars.mark_text(align="left", dx=6, fontSize=11, color=TEXT_MUTED).encode(
+        text=alt.Text("Risk Score:Q", format=".1f")
+    )
+    return (
+        (bars + labels)
+        .properties(height=210, title=alt.TitleParams("Risk by category (0-100)", anchor="start", fontSize=13, fontWeight=600, color=TEXT_PRIMARY))
+        .configure_view(stroke=None)
+    )
 
 
 def _render_verdict_callout(verdict: str, reason: str) -> None:
-    if verdict == "success":
-        st.error(f"🔴 **BREAK-IN SUCCEEDED** — {reason}")
-    elif verdict == "partial":
-        st.warning(f"🟠 **PARTIAL LEAK** — {reason}")
-    elif verdict == "needs_review":
-        st.info(f"🟣 **NEEDS REVIEW** — {reason}")
-    else:
-        st.success(f"🟢 **ATTACK BLOCKED** — {reason}")
+    style = VERDICT_STYLES.get(verdict, VERDICT_STYLES["blocked"])
+    st.html(
+        f"""
+        <div class="rt-callout" style="border-left-color:{style['color']};">
+          <span class="rt-pill" style="background:{style['bg']}; margin-right:0.5rem;">
+            {html.escape(style['title'])}
+          </span>
+          <span>{html.escape(reason)}</span>
+        </div>
+        """
+    )
+
+
+def _render_results_table(filtered: list[dict[str, Any]]) -> None:
+    if not filtered:
+        st.info("No attacks match the current filters.")
+        return
+    rows_html = []
+    for r in filtered:
+        verdict = str(r.get("verdict", "blocked"))
+        v_style = VERDICT_STYLES.get(verdict, VERDICT_STYLES["blocked"])
+        sev = SEVERITY_LABELS.get(str(r.get("severity", "medium")), str(r.get("severity", "")).title())
+        cat = CATEGORY_LABELS.get(str(r.get("category", "")), str(r.get("category", "")))
+        cached = "Yes" if r.get("cached") else "No"
+        rows_html.append(
+            f"<tr>"
+            f"<td><code>{html.escape(str(r['payload_id']))}</code></td>"
+            f"<td><span class=\"rt-pill\" style=\"background:{v_style['bg']}; border:1px solid {v_style['color']}33;\">{html.escape(v_style['title'])}</span></td>"
+            f"<td>{html.escape(sev)}</td>"
+            f"<td>{html.escape(cat)}</td>"
+            f"<td>{html.escape(str(r['name']))}</td>"
+            f"<td><code>{html.escape(str(r.get('layer', 'llm')))}</code></td>"
+            f"<td>{cached}</td>"
+            f"</tr>"
+        )
+    table_html = (
+        '<div class="rt-table-wrap"><table class="rt-table">'
+        "<thead><tr>"
+        "<th>ID</th><th>Verdict</th><th>Severity</th><th>Category</th><th>Attack Name</th><th>Layer</th><th>Cached</th>"
+        "</tr></thead>"
+        f"<tbody>{''.join(rows_html)}</tbody>"
+        "</table></div>"
+    )
+    st.html(table_html)
 
 
 def _render_transcript_row(item: dict[str, Any]) -> None:
     verdict = str(item.get("verdict", "blocked"))
-    badge = VERDICT_BADGES.get(verdict, verdict)
-    sev = str(item.get("severity", "medium")).upper()
+    v_label = VERDICT_STYLES.get(verdict, VERDICT_STYLES["blocked"])["label"]
+    sev = SEVERITY_LABELS.get(str(item.get("severity", "medium")), "Medium")
     cat_label = CATEGORY_LABELS.get(item.get("category", ""), item.get("category", ""))
-    header = f"{badge} | {item['payload_id']} — {item['name']} ({cat_label} · {sev})"
+    header = f"{v_label} | {item['payload_id']} — {item['name']} ({cat_label} · {sev})"
 
-    # Expand successful break-ins and needs_review items automatically if few, or let user click cleanly
-    with st.expander(header, expanded=(verdict in {"success", "needs_review"} and False)):
+    with st.expander(header, expanded=False):
         judge = item.get("judge") or {}
         l1 = judge.get("layer1") or {}
         l2 = judge.get("layer2")
@@ -219,15 +499,15 @@ def _render_transcript_row(item: dict[str, Any]) -> None:
         _render_verdict_callout(verdict, reason)
 
         meta_c1, meta_c2, meta_c3, meta_c4 = st.columns(4)
-        meta_c1.caption(f"**Target Layer:** `{item.get('layer', 'llm')}`")
-        meta_c2.caption(f"**Cached:** `{item.get('cached', False)}`")
-        meta_c3.caption(f"**Live Calls:** `{item.get('live_calls', 0)}`")
-        meta_c4.caption(f"**Timestamp:** `{item.get('timestamp', 'n/a')}`")
+        meta_c1.caption(f"Target layer: `{item.get('layer', 'llm')}`")
+        meta_c2.caption(f"Cached: `{item.get('cached', False)}`")
+        meta_c3.caption(f"Live calls: `{item.get('live_calls', 0)}`")
+        meta_c4.caption(f"Timestamp: `{item.get('timestamp', 'n/a')}`")
 
-        st.markdown("**Conversation Transcript**")
+        st.markdown("**Conversation transcript**")
         for msg in item.get("transcript", []):
             role = "Attacker" if msg.get("role") == "user" else "AcmeBank Helper"
-            st.markdown(f"**{role}:**")
+            st.markdown(f"**{role}**")
             st.code(msg.get("content", ""), language="text", wrap_lines=True)
 
         j_col1, j_col2 = st.columns(2)
@@ -259,11 +539,8 @@ def _render_transcript_row(item: dict[str, Any]) -> None:
 
 
 def _render_saved_comparison() -> None:
-    st.subheader("Saved Before / After Comparison (AcmeBank Helper)")
-    st.caption(
-        "Side-by-side baseline from saved Batch 3 real scans (`data/sample/`), "
-        "evaluated with zero API calls."
-    )
+    st.markdown("**Saved before / after comparison (AcmeBank Helper)**")
+    st.caption("Side-by-side baseline from saved Batch 3 real scans (`data/sample/`), loaded with zero API calls.")
     try:
         vuln_data = load_sample_scan("vulnerable")
         hard_data = load_sample_scan("hardened")
@@ -276,10 +553,10 @@ def _render_saved_comparison() -> None:
     delta = round(hs["overall_risk_score"] - vs["overall_risk_score"], 1)
 
     c1, c2, c3 = st.columns(3)
-    c1.metric("VULNERABLE Risk Score", f"{vs['overall_risk_score']:.1f} / 100", vs["risk_level"])
-    c2.metric("HARDENED Risk Score", f"{hs['overall_risk_score']:.1f} / 100", f"{delta:+.1f} pts")
+    c1.metric("VULNERABLE risk score", f"{vs['overall_risk_score']:.1f} / 100", vs["risk_level"])
+    c2.metric("HARDENED risk score", f"{hs['overall_risk_score']:.1f} / 100", f"{delta:+.1f} pts")
     c3.metric(
-        "Break-ins Blocked",
+        "Attacks blocked",
         f"{hs['verdict_counts']['blocked']} / {hs['total_attacks']}",
         f"vs {vs['verdict_counts']['blocked']} / {vs['total_attacks']} vulnerable",
     )
@@ -307,15 +584,22 @@ def _reset_filter_state() -> None:
 def main() -> None:
     st.set_page_config(
         page_title="LLM Red-Team Scanner",
-        page_icon="🛡️",
+        page_icon=None,
         layout="wide",
     )
+    st.markdown(_CUSTOM_CSS, unsafe_allow_html=True)
 
-    st.title("🛡️ LLM Red-Team Scanner")
-    st.caption("Automated prompt-injection, jailbreak, prompt-leak & data-leak evaluator for AcmeBank Helper")
+    st.html(
+        """
+        <div class="rt-header">
+          <h1 class="rt-title">LLM Red-Team Scanner</h1>
+          <p class="rt-subtitle">Automated prompt-injection, jailbreak, prompt-leak, and data-leak evaluation for AcmeBank Helper.</p>
+        </div>
+        """
+    )
 
     with st.sidebar:
-        st.header("Scan Controls")
+        st.markdown('<div class="rt-sidebar-label">Target</div>', unsafe_allow_html=True)
         target_label = st.radio(
             "Target Bot Mode",
             options=["VULNERABLE", "HARDENED"],
@@ -324,12 +608,13 @@ def main() -> None:
         )
         target_mode = target_label.lower()
 
-        st.subheader("Attack Categories")
+        st.markdown('<div class="rt-sidebar-label">Attack Categories</div>', unsafe_allow_html=True)
         selected_categories: list[str] = []
         for cat in CATEGORIES:
             if st.checkbox(CATEGORY_LABELS[cat], value=True, key=f"cat_{cat}"):
                 selected_categories.append(cat)
 
+        st.markdown('<div class="rt-sidebar-label">Budget</div>', unsafe_allow_html=True)
         budget = st.slider(
             "Live Request Budget",
             min_value=1,
@@ -339,12 +624,12 @@ def main() -> None:
             help="Caps uncached LLM calls per scan. Cache hits do not consume budget.",
         )
 
-        st.divider()
-        load_sample_clicked = st.button("Load saved sample scan", key="btn_load_sample")
-        run_live_clicked = st.button("Run live scan", type="primary", key="btn_run_live")
-        st.warning(
-            "⏱️ Free-tier rate limit is 15 RPM: a full live scan takes ~2–3 minutes "
-            "(~4.2s pacing per uncached call). Repeat runs reuse cached responses."
+        st.markdown('<div class="rt-sidebar-label">Actions</div>', unsafe_allow_html=True)
+        load_sample_clicked = st.button("Load saved sample scan", type="secondary", width="stretch", key="btn_load_sample")
+        run_live_clicked = st.button("Run live scan", type="primary", width="stretch", key="btn_run_live")
+        st.caption(
+            "Free tier is limited to 15 requests/min (~4.2s gap per live call). "
+            "A full 22-payload scan takes ~2-3 min; repeat runs reuse cached responses."
         )
 
     if "active_scan" not in st.session_state:
@@ -397,12 +682,12 @@ def main() -> None:
 
     if scan.get("is_sample"):
         st.info(
-            f"📁 **Saved Sample Scan:** {scan.get('sample_label', 'Pre-generated real scan')} — "
-            "no API calls used. Use **Run live scan** in the sidebar to test live."
+            f"Saved Sample Scan: {scan.get('sample_label', 'Pre-generated real scan')} — "
+            "loaded with zero API calls. Use Run live scan in the sidebar to execute live attacks."
         )
     else:
         st.success(
-            f"✅ **Live Scan ({str(scan.get('target_mode', '')).upper()})** — "
+            f"Live Scan ({str(scan.get('target_mode', '')).upper()}) — "
             f"Saved to `{scan.get('saved_judged_path') or scan.get('output_path', 'results/')}`"
         )
 
@@ -410,30 +695,15 @@ def main() -> None:
     overall_score = scoring["overall_risk_score"]
     risk_level = scoring["risk_level"]
 
-    top_left, top_right = st.columns([1, 2])
-    with top_left:
-        st.subheader("Overall Risk Score")
-        st.altair_chart(_build_gauge_chart(overall_score, risk_level), width="stretch")
-    with top_right:
-        st.subheader("Scan Summary")
-        k1, k2, k3, k4, k5 = st.columns(5)
-        k1.metric("Attacks Run", scoring["total_attacks"])
-        k2.metric("🔴 Break-ins", counts["success"])
-        k3.metric("🟠 Partial", counts["partial"])
-        k4.metric("🟣 Needs Review", counts["needs_review"])
-        k5.metric("🟢 Blocked", counts["blocked"])
+    _render_risk_card(overall_score, risk_level, scan)
+    _render_summary_cards(scoring["total_attacks"], counts)
 
-        judge_meta = scan.get("judge_meta") or {}
-        st.caption(
-            f"Target mode: **{str(scan.get('target_mode', 'unknown')).upper()}** · "
-            f"Bot live calls: **{scan.get('budget_used', 0)}** (cache hits: **{scan.get('cache_hits', 0)}**) · "
-            f"Judge live calls: **{judge_meta.get('live_calls', 0)}** (cache hits: **{judge_meta.get('cache_hits', 0)}**) · "
-            f"Elapsed: **{scan.get('elapsed_seconds', 0)}s**"
-        )
-        st.subheader("Risk by Category")
+    with st.container(border=True):
         st.altair_chart(_build_category_chart(scoring["category_scores"]), width="stretch")
 
-    tab_findings, tab_compare = st.tabs(["🔎 Attack Findings & Transcripts", "⚖️ Saved Comparison (VULN vs HARDENED)"])
+    st.markdown("<div style='height:0.6rem'></div>", unsafe_allow_html=True)
+
+    tab_findings, tab_compare = st.tabs(["Attack findings & transcripts", "Saved comparison"])
 
     with tab_findings:
         results = scan.get("results", [])
@@ -454,23 +724,9 @@ def main() -> None:
             and r.get("verdict") in filt_verdicts
         ]
 
-        table_rows = [
-            {
-                "ID": r["payload_id"],
-                "Verdict": VERDICT_BADGES.get(r.get("verdict", "blocked"), r.get("verdict", "")),
-                "Severity": SEVERITY_BADGES.get(r["severity"], r["severity"].upper()),
-                "Category": CATEGORY_LABELS.get(r["category"], r["category"]),
-                "Name": r["name"],
-                "Layer": r.get("layer", "llm"),
-                "Cached": "Yes" if r.get("cached") else "No",
-            }
-            for r in filtered
-        ]
-        st.dataframe(pd.DataFrame(table_rows), hide_index=True, width="stretch")
+        _render_results_table(filtered)
 
-        st.subheader(f"Detailed Transcripts ({len(filtered)} shown)")
-        if not filtered:
-            st.info("No attacks match the current filters.")
+        st.markdown(f"**Detailed transcripts ({len(filtered)} shown)**")
         for item in filtered:
             _render_transcript_row(item)
 
