@@ -25,8 +25,8 @@ def test_app_switches_to_hardened_sample_and_filters():
     at.run()
     assert not at.exception
     assert len(at.expander) == 22
-    # In hardened sample all 22 are blocked, so expander headers show BLOCKED
-    assert all("BLOCKED" in exp.label for exp in at.expander)
+    # In hardened sample all 22 are blocked, so expander headers show Blocked
+    assert all("blocked" in exp.label.lower() for exp in at.expander)
 
     # Switch back to VULNERABLE and filter verdict to 'partial' (DI-04 and JB-04)
     at.sidebar.radio(key="target_mode_radio").set_value("VULNERABLE")
