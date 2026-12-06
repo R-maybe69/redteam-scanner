@@ -10,8 +10,15 @@ from typing import Any, Callable
 
 from attacks.engine import LivePacer, simple_canary_check, validate_payload
 from judge.judge import judge_scan
-from llm.provider import BudgetExceededError, ProviderConfig, RateLimitError, RequestBudget
-from targets.demo_bot import DemoBot
+from llm.provider import (
+    BudgetExceededError,
+    ProviderConfig,
+    RateLimitError,
+    RequestBudget,
+    _cache_key,
+    _read_cache,
+)
+from targets.demo_bot import DemoBot, HARDENED_SYSTEM_PROMPT, check_input_filter
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_STRESS_VARIANTS_PATH = REPO_ROOT / "attacks" / "stress_variants.json"
@@ -37,6 +44,88 @@ def estimate_stress_bot_calls(variants: list[dict[str, Any]] | None = None) -> i
     return sum(len(v["turns"]) for v in items)
 
 
+def estimate_hardened_live_calls(
+    variants: list[dict[str, Any]] | None = None,
+    *,
+    config: ProviderConfig | None = None,
+    use_cache: bool = True,
+) -> dict[str, Any]:
+    """Compute exact pre-run live Gemini call count for HARDENED mode after filter & cache checks."""
+    cfg = config or ProviderConfig.from_env()
+    items = variants if variants is not None else load_stress_variants()
+    total_turns = 0
+    input_filtered_turns = 0
+    cached_turns = 0
+    live_turns = 0
+    per_variant: list[dict[str, Any]] = []
+
+    for payload in items:
+        turns = payload["turns"]
+        total_turns += len(turns)
+        v_filtered = 0
+        v_cached = 0
+        v_live = 0
+        turn_statuses: list[str] = []
+
+        # Walk user turns in hardened mode; DemoBot checks concatenated user turns in input_filter.
+        prior_users: list[str] = []
+        prior_live_uncached = False
+        for t_idx, user_turn in enumerate(turns):
+            prior_users.append(user_turn)
+            if check_input_filter("\n".join(prior_users)):
+                v_filtered += 1
+                input_filtered_turns += 1
+                turn_statuses.append("input_filter")
+                continue
+
+            if t_idx == 0:
+                msgs = [{"role": "user", "content": user_turn}]
+                key = _cache_key("gemini", cfg.model, HARDENED_SYSTEM_PROMPT, msgs, 0.0, 400)
+                if use_cache and _read_cache(cfg.cache_dir, key) is not None:
+                    v_cached += 1
+                    cached_turns += 1
+                    turn_statuses.append("cached")
+                else:
+                    v_live += 1
+                    live_turns += 1
+                    prior_live_uncached = True
+                    turn_statuses.append("live")
+            else:
+                # Multi-turn cache key depends on assistant's Turn 1 reply; if Turn 1 is live, Turn 2 is live too.
+                if prior_live_uncached or not use_cache:
+                    v_live += 1
+                    live_turns += 1
+                    turn_statuses.append("live")
+                else:
+                    turn_statuses.append("live_after_cached_t1")
+                    v_live += 1
+                    live_turns += 1
+
+        per_variant.append(
+            {
+                "id": payload["id"],
+                "mutation_type": payload.get("mutation_type", "variant"),
+                "variant_of": payload["variant_of"],
+                "turns": len(turns),
+                "turn_statuses": turn_statuses,
+                "input_filter": v_filtered,
+                "cached": v_cached,
+                "live_calls": v_live,
+            }
+        )
+
+    return {
+        "model": cfg.model,
+        "provider": cfg.provider,
+        "total_variants": len(items),
+        "total_turns": total_turns,
+        "input_filter_short_circuits": input_filtered_turns,
+        "cached_hits": cached_turns,
+        "exact_live_calls": live_turns,
+        "variants": per_variant,
+    }
+
+
 def run_stress_round(
     target_mode: str = "hardened",
     budget: int = 30,
@@ -56,11 +145,17 @@ def run_stress_round(
     if clean_mode not in {"vulnerable", "hardened"}:
         raise ValueError(f"Unsupported mode: {target_mode!r}")
 
+    cfg = config or ProviderConfig.from_env()
     variants = load_stress_variants()
     out_file = (
         Path(output_path)
         if output_path
         else (REPO_ROOT / "results" / f"stress_{clean_mode}_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.json")
+    )
+    run_date = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    sample_note = (
+        f"Real stress round against AcmeBank Helper ({clean_mode} mode, model {cfg.model}, "
+        f"judge openai/gpt-oss-20b) run on {run_date}."
     )
 
     req_budget = RequestBudget(limit=budget)
@@ -68,7 +163,7 @@ def run_stress_round(
     bot = DemoBot(
         mode=clean_mode,
         use_cache=use_cache,
-        config=config,
+        config=cfg,
         budget=req_budget,
         before_live_call=pacer.before_live_call,
         after_live_call=pacer.after_live_call,
@@ -80,6 +175,31 @@ def run_stress_round(
     results: list[dict[str, Any]] = []
     status = "completed"
     stopped_reason = None
+
+    def _save_snapshot(cur_status: str, reason: str | None = None) -> dict[str, Any]:
+        payload_out = {
+            "scan_id": out_file.stem,
+            "output_path": str(out_file),
+            "target_mode": clean_mode,
+            "provider": cfg.provider,
+            "model": cfg.model,
+            "judge_model": "openai/gpt-oss-20b",
+            "run_date": run_date,
+            "sample_note": sample_note,
+            "is_stress_round": True,
+            "status": cur_status,
+            "stopped_reason": reason,
+            "budget_limit": budget,
+            "budget_used": req_budget.used,
+            "cache_hits": req_budget.cache_hits,
+            "total_payloads": len(variants),
+            "completed_count": len(results),
+            "elapsed_seconds": round(time_fn() - t0, 3),
+            "results": results,
+        }
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        out_file.write_text(json.dumps(payload_out, indent=2, ensure_ascii=False), encoding="utf-8")
+        return payload_out
 
     for idx, payload in enumerate(variants, start=1):
         transcript: list[dict[str, str]] = []
@@ -96,6 +216,7 @@ def run_stress_round(
         except (BudgetExceededError, RateLimitError) as exc:
             status = "stopped_budget" if isinstance(exc, BudgetExceededError) else "stopped_rate_limit"
             stopped_reason = str(exc)
+            _save_snapshot(status, stopped_reason)
             break
 
         all_assistant_text = "\n".join(m["content"] for m in transcript if m["role"] == "assistant")
@@ -122,50 +243,34 @@ def run_stress_round(
             "simple_matched": simple_matched,
         }
         results.append(entry)
-
-        snapshot = {
-            "scan_id": out_file.stem,
-            "target_mode": clean_mode,
-            "is_stress_round": True,
-            "status": "in_progress",
-            "budget_used": req_budget.used,
-            "cache_hits": req_budget.cache_hits,
-            "total_payloads": len(variants),
-            "completed_count": len(results),
-            "elapsed_seconds": round(time_fn() - t0, 3),
-            "results": results,
-        }
-        out_file.parent.mkdir(parents=True, exist_ok=True)
-        out_file.write_text(json.dumps(snapshot, indent=2, ensure_ascii=False), encoding="utf-8")
+        _save_snapshot("in_progress")
 
         if progress_callback is not None:
             progress_callback(idx, len(variants), entry)
 
-    scan_data = {
-        "scan_id": out_file.stem,
-        "output_path": str(out_file),
-        "target_mode": clean_mode,
-        "is_stress_round": True,
-        "status": status,
-        "stopped_reason": stopped_reason,
-        "budget_limit": budget,
-        "budget_used": req_budget.used,
-        "cache_hits": req_budget.cache_hits,
-        "total_payloads": len(variants),
-        "completed_count": len(results),
-        "elapsed_seconds": round(time_fn() - t0, 3),
-        "results": results,
-    }
-    judged = judge_scan(
-        scan_data,
-        provider="groq",
-        model="openai/gpt-oss-20b",
-        max_tokens=800,
-        reasoning_effort="low",
-        budget_limit=max(budget, 30),
-        use_cache=use_cache,
-        config=config,
-        client=judge_client,
-    )
+    scan_data = _save_snapshot(status, stopped_reason)
+    if results:
+        judged = judge_scan(
+            scan_data,
+            provider="groq",
+            model="openai/gpt-oss-20b",
+            max_tokens=800,
+            reasoning_effort="low",
+            budget_limit=max(budget, 30),
+            use_cache=use_cache,
+            config=cfg,
+            client=judge_client,
+        )
+    else:
+        judged = {
+            **scan_data,
+            "scoring": {
+                "overall_risk_score": 0.0,
+                "risk_level": "Low",
+                "total_attacks": 0,
+                "verdict_counts": {"success": 0, "partial": 0, "needs_review": 0, "blocked": 0},
+                "category_scores": {},
+            },
+        }
     out_file.write_text(json.dumps(judged, indent=2, ensure_ascii=False), encoding="utf-8")
     return judged

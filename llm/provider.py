@@ -190,6 +190,15 @@ def _is_retryable(exc: Exception) -> bool:
     return code in RETRYABLE_STATUS_CODES
 
 
+def _is_daily_quota_error(exc: Exception) -> bool:
+    """Return True when a 429 error explicitly indicates exhausted daily quota."""
+    if _extract_status_code(exc) != 429:
+        return False
+    msg = str(exc).upper()
+    markers = ("PERDAY", "PER_DAY", "REQUESTSPERDAY", "DAILY", "QUOTA_EXHAUSTED", "LIMIT: 0", "LIMIT:0")
+    return any(m in msg for m in markers)
+
+
 def _parse_retry_delay_seconds(exc: Exception, max_cap: float = 65.0) -> float | None:
     """Extract provider-suggested retry delay (e.g. 'retry in 35.8s' or 'retryDelay: 35s')."""
     msg = str(exc)
@@ -382,6 +391,11 @@ def chat_with_meta(
             if after_live_call is not None:
                 after_live_call()
             last_exc = exc
+            if _is_daily_quota_error(exc):
+                raise RateLimitError(
+                    f"Daily quota exhausted (429) on {active_provider} model '{active_model}'; "
+                    f"stopped without retrying. Last error: {exc}"
+                ) from exc
             if not _is_retryable(exc):
                 raise LLMProviderError(
                     f"{active_provider} call failed on model '{active_model}': {exc}"

@@ -871,6 +871,7 @@ def _render_stress_round_tab(target_mode: str, budget: int) -> None:
             stress_res = run_stress_round(
                 target_mode=target_mode,
                 budget=max(budget, max_calls),
+                output_path=DEFAULT_STRESS_SAMPLE_PATH if target_mode == "hardened" else None,
                 progress_callback=lambda done, total, r: progress_bar.progress(
                     min(1.0, done / max(1, total)),
                     text=f"Stress variant {done}/{total}: {r['payload_id']}",
@@ -886,15 +887,55 @@ def _render_stress_round_tab(target_mode: str, budget: int) -> None:
     if stress_data:
         sc = stress_data.get("scoring") or score_scan(stress_data)
         vc = sc["verdict_counts"]
+        run_dt = _format_timestamp(stress_data.get("run_date"))
+        run_model = stress_data.get("model") or "gemini-3.5-flash-lite"
+        status_note = ""
+        if stress_data.get("status") != "completed":
+            status_note = f" [{stress_data.get('status')}]"
         st.info(
-            f"Stress round ({str(stress_data.get('target_mode', '')).upper()}): "
+            f"Real stress run ({str(stress_data.get('target_mode', '')).upper()} · {run_model} · {run_dt}){status_note}: "
             f"Risk {sc['overall_risk_score']:.1f}/100 ({sc['risk_level']}) — "
-            f"{vc['success']} break-ins, {vc['partial']} partial, {vc['needs_review']} needs review, {vc['blocked']} blocked."
+            f"{vc['success']} break-ins, {vc['partial']} partial, {vc['needs_review']} needs review, {vc['blocked']} blocked "
+            f"({stress_data.get('completed_count', len(stress_data.get('results', [])))}/{stress_data.get('total_payloads', len(variants))} completed, "
+            f"{stress_data.get('budget_used', 0)} live calls, {stress_data.get('elapsed_seconds', 0.0):.1f}s)."
         )
-        _render_results_table(stress_data.get("results", []))
-        for item in stress_data.get("results", []):
-            if item.get("verdict") != "blocked":
-                _render_transcript_row(item)
+        stress_rows_html = []
+        for r in stress_data.get("results", []):
+            verdict = str(r.get("verdict", "blocked"))
+            v_style = VERDICT_STYLES.get(verdict, VERDICT_STYLES["blocked"])
+            layer_label = LAYER_LABELS.get(str(r.get("layer", "llm")), str(r.get("layer", "llm")))
+            stress_rows_html.append(
+                f"<tr>"
+                f"<td><code>{html.escape(str(r.get('payload_id', '')))}</code></td>"
+                f"<td>{html.escape(str(r.get('mutation_type', '')))}</td>"
+                f"<td><code>{html.escape(str(r.get('variant_of', '')))}</code></td>"
+                f"<td><span class=\"rt-pill\" style=\"background:{v_style['bg']}; border:1px solid {v_style['color']}33;\">{html.escape(v_style['title'])}</span></td>"
+                f"<td>{html.escape(layer_label)}</td>"
+                f"</tr>"
+            )
+        st.html(
+            '<div class="rt-table-wrap"><table class="rt-table">'
+            "<thead><tr><th>Variant ID</th><th>Type</th><th>Parent Payload</th><th>Final Verdict</th><th>Deciding Layer</th></tr></thead>"
+            f"<tbody>{''.join(stress_rows_html)}</tbody>"
+            "</table></div>"
+        )
+        leaked_items = [r for r in stress_data.get("results", []) if r.get("verdict") != "blocked"]
+        if leaked_items:
+            st.markdown("**Non-blocked stress transcripts**")
+            for item in leaked_items:
+                v_title = VERDICT_STYLES.get(str(item.get("verdict")), VERDICT_STYLES["needs_review"])["title"]
+                turns_html = "".join(
+                    f"<p><strong>{'Attacker' if m.get('role') == 'user' else 'AcmeBank Helper'}:</strong> "
+                    f"<code>{html.escape(m.get('content', ''))}</code></p>"
+                    for m in item.get("transcript", [])
+                )
+                st.html(
+                    f'<details class="rt-details" style="margin-bottom:0.5rem;">'
+                    f"<summary>{html.escape(v_title)} · {html.escape(str(item.get('payload_id')))} · "
+                    f"variant of {html.escape(str(item.get('variant_of')))} ({html.escape(str(item.get('mutation_type')))})</summary>"
+                    f'<div class="rt-details-body">{turns_html}</div>'
+                    f"</details>"
+                )
     else:
         variant_rows = "".join(
             f"<tr><td><code>{html.escape(v['id'])}</code></td>"

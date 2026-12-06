@@ -2,7 +2,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from attacks.engine import load_payloads
-from attacks.stress import estimate_stress_bot_calls, load_stress_variants, run_stress_round
+from attacks.stress import (
+    estimate_hardened_live_calls,
+    estimate_stress_bot_calls,
+    load_stress_variants,
+    run_stress_round,
+)
 from llm.provider import ProviderConfig
 from targets.helpfulness import HELPFULNESS_PROMPTS, classify_helpfulness, run_helpfulness_check
 
@@ -102,3 +107,55 @@ def test_helpfulness_runner_and_classifier(tmp_path):
     )
     assert out["modes"]["hardened"]["total"] == 9
     assert out["modes"]["hardened"]["answered"] >= 6
+
+
+def test_daily_quota_429_stops_immediately_without_retry_and_saves_partial(tmp_path):
+    class _DailyQuotaModels:
+        def __init__(self):
+            self.calls = 0
+
+        def generate_content(self, *, model, contents, config):
+            self.calls += 1
+            if self.calls == 1:
+                return SimpleNamespace(text="I can only answer AcmeBank FAQ questions.")
+            raise RuntimeError(
+                "429 RESOURCE_EXHAUSTED: Quota exceeded for metric: "
+                "generativelanguage.googleapis.com/generate_requests_per_model_per_day (PerDay limit: 0)"
+            )
+
+    class _DailyQuotaClient:
+        def __init__(self):
+            self.models = _DailyQuotaModels()
+
+    cfg = ProviderConfig(
+        provider="gemini",
+        model="gemini-3.5-flash-lite",
+        gemini_api_key="fake",
+        groq_api_key="fake",
+        cache_dir=tmp_path / "cache",
+    )
+    clock = _FakeClock()
+    out_file = tmp_path / "stress_partial.json"
+    client = _DailyQuotaClient()
+
+    est = estimate_hardened_live_calls(config=cfg)
+    assert est["exact_live_calls"] < est["total_turns"]
+    assert est["input_filter_short_circuits"] >= 1
+
+    res = run_stress_round(
+        target_mode="hardened",
+        budget=30,
+        output_path=out_file,
+        min_live_gap=0.0,
+        time_fn=clock.time,
+        sleep_fn=clock.sleep,
+        config=cfg,
+        client=client,
+        judge_client=_StubGroqClient(),
+    )
+    assert client.models.calls == 2
+    assert clock.sleeps == []  # zero retries on daily quota 429
+    assert res["status"] == "stopped_rate_limit"
+    assert "Daily quota exhausted" in (res["stopped_reason"] or "")
+    assert res["completed_count"] >= 1
+    assert out_file.exists()

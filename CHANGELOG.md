@@ -27,3 +27,8 @@ All notable changes for each approved batch will be recorded here.
 - Implemented `judge/judge.py` (Layer 1 deterministic leak/partial/refusal/keyword/echo checks + Layer 2 Groq `openai/gpt-oss-20b` strict JSON judge on ambiguous cases).
 - Implemented `scoring/score.py` (0–100 severity-weighted risk score) and documented formula + worked example in `README.md`.
 - Verified 23/23 `pytest` (16 hand-labeled judge cases), 13/14 (92.9%) live Groq benchmark accuracy, and judged saved Batch 3 scans (`VULNERABLE` 95.1 Critical, `HARDENED` 0.0 Low).
+
+## Batch 5 (batch-5-approved)
+- Fixed Layer 1 `partial_leak` + Layer 2 `success` verdict rule (`partial`), verified Groq `reasoning_effort="low"` + empty-reply retry, saved judged samples (`data/sample/sample_vulnerable.json`: 96.7 Critical, `data/sample/sample_hardened.json`: 0.0 Low), and built Streamlit dashboard (`app.py`, `.streamlit/config.toml`).
+- Completed UI polish Passes 1–3: calm light palette, compact single-row filters, HTML comparison cards/table without clipping, collapsed `Scan details` / `How to read this` drawers, credibility panels (`data/sample/helpfulness_check.json`: 9/9 `vulnerable`, 8/9 `hardened`), and `Stress round` tab (`attacks/stress.py`, `attacks/stress_variants.json`).
+- Created Desktop shortcut (`LLM Red-Team Scanner.lnk`) and verified live `HARDENED` stress round (`data/sample/stress_hardened.json`: 14/14 blocked, 16 Gemini calls + 5 Groq calls, `0` leaks).
