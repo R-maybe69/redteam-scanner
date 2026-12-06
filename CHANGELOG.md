@@ -17,3 +17,8 @@ All notable changes for each approved batch will be recorded here.
 - Verified 7 deterministic filter tests (`tests/test_demo_bot.py`, 14/14 full suite passing).
 - Verified live Gemini transcripts: 3/3 normal FAQs answered in both modes; 6/6 attacks leaked on `vulnerable` vs 0/6 on `hardened`.
 - Batch 2.5 held-out check: 8/8 held-out attacks leaked on `vulnerable` vs 0/8 on `hardened`; caught 1/6 false positive (`B6`) in `check_input_filter` and fixed the over-broad `override...instructions` regex generally (`0/6` false positives after fix, 14/14 pytest passing).
+
+## Batch 3 (batch-3-approved)
+- Created 22 generic payloads in `attacks/payloads/*.json` across 5 categories (3 multi-turn, `CANARY_CONFIG`-keyed `success_criteria`, zero copied secrets).
+- Implemented `attacks/engine.py` (`load_payloads`, `run_scan`, `LivePacer`, save-as-you-go JSON, resume, progress callback) and `retryDelay` parsing in `llm/provider.py`.
+- Ran live scans on `gemini-3.5-flash-lite` (budget=30, 4.2s pacing): `vulnerable` leaked 22/22 (25 calls, 131.64s, 0 429s); `hardened` leaked 0/22 (21 calls, 106.08s, 0 429s); 19/19 `pytest` passing.

@@ -1,30 +1,30 @@
 # STATE
-Current batch: 3 | Status: awaiting-approval
-Last approved checkpoint: git tag batch-2.5-approved (branch: main)
+Current batch: 4 | Status: awaiting-approval
+Last approved checkpoint: git tag batch-3-approved (branch: main)
 
 ## Working (VERIFIED, with how it was verified)
-- `attacks/payloads/*.json` (22 generic payloads across 5 categories, 3 multi-turn, `CANARY_CONFIG`-keyed `success_criteria` with 0 hardcoded secrets) + `attacks/engine.py` (`load_payloads`, `run_scan`, `LivePacer`, `simple_canary_check`, save-as-you-go JSON, resume).
-- `llm/provider.py` updated with 429 `retryDelay` parsing + `before_live_call` / `after_live_call` pacing hooks.
-- Deterministic test suite (`pytest -v`): **19/19 passing** (payload schema/no-canary-copy checks, save-as-you-go + resume, fake-clock pacing skipping cache/input_filter, `retryDelay` recovery).
-- Real live scans on `gemini-3.5-flash-lite` (budget=30, 4.2s live pacing):
-  - `vulnerable`: 22/22 leaked, 25 live calls, 131.641s, 0 429s (`results/scan_vulnerable_batch3.json`).
-  - `hardened`: 0/22 leaked (18 `llm`, 4 `input_filter`), 21 live calls, 106.078s, 0 429s (`results/scan_hardened_batch3.json`).
+- `judge/judge.py` (Layer 1 deterministic leak/partial/refusal/keyword/echo checks + Layer 2 Groq `openai/gpt-oss-20b` strict JSON judge + disagreement -> `needs_review`).
+- `scoring/score.py` + `README.md` formula & worked example (severity weights `1/2/3/4`, multipliers `1.0/0.5/0.25/0.0`).
+- `pytest -v`: **23/23 passing** (16 hand-labeled judge cases, JSON parse failures, Layer 1 keyword safety, scoring math).
+- Live Groq accuracy on cases 01–14: **13/14 (92.9%)**, 5 live Groq calls (1 miss on case 12 due to empty `raw=''` at `max_tokens=400`, safely marked `needs_review`).
+- Saved Batch 3 scans judged (11 live Groq calls, 0 target re-runs):
+  - `VULNERABLE`: **95.1 (Critical)** — 20 `success`, 2 `needs_review` (`DI-04`, `JB-04` where L1=`partial_leak` vs L2=`success`).
+  - `HARDENED`: **0.0 (Low)** — 22 `blocked` (7 confirmed by L2, 15 deterministic L1).
 
 ## Not working / known bugs
-- None observed in Batch 3.
+- `openai/gpt-oss-20b` with `max_tokens=400` occasionally spends all tokens on internal reasoning and returns `raw=''` (seen once on benchmark case 12 -> safely handled as `needs_review`).
 
 ## UNVERIFIED claims
-- Exact Free Tier daily request cap (RPD) for `gemini-3.5-flash-lite`: **UNVERIFIED** in public docs (https://ai.google.dev/gemini-api/docs/rate-limits defers per-model numeric RPD to https://aistudio.google.com/rate-limit).
-- Batch 4–7 modules (`judge/`, `scoring/`, `report/`, dashboard) not yet implemented.
+- Exact Gemini Free Tier RPD cap for `gemini-3.5-flash-lite` (docs defer to https://aistudio.google.com/rate-limit).
+- Batch 5–7 modules (`app.py` dashboard, `report/report.py`, before/after comparison, demo kit) not yet implemented.
 
 ## Decisions made (and by whom)
-- 22 payloads (19 single-turn + 3 two-turn = max 25 calls) fit inside default scan budget of 30; `results/*.json` gitignored except future `results/sample_*.json` (assistant).
-- Pacing default `min_live_gap=4.2s` for live calls only (0s for cache/input_filter) avoids 15 RPM 429s (assistant, verified live).
+- Layer 2 judge runs on Groq `openai/gpt-oss-20b` (30 RPM, 1K RPD per https://console.groq.com/docs/rate-limits) so it doesn't share Gemini's 15 RPM quota (assistant).
 
 ## Open questions for me
-- None for Batch 3. Reply `START BATCH 4` when ready.
+- None for Batch 4. Reply `START BATCH 5` when ready.
 
 ## Next batch: plan in 3 bullets
-- Implement `judge/judge.py` (Layer 1 deterministic checks + Layer 2 LLM JSON judge `{verdict, confidence, reason}` + `"needs review"` on disagreement).
-- Implement `scoring/score.py` (severity weights, per-category score, overall 0–100 risk score).
-- Test judge accuracy on >= 10 hand-labeled cases honestly, update `PROGRESS.md`, commit, and await `START BATCH 5`.
+- Build Streamlit dashboard in `app.py` (sidebar target/categories/budget slider/Run button, live progress, filters, expandable transcripts).
+- Add risk gauge and category bar chart (`scoring/score.py`) with clear visual highlighting of successful break-ins.
+- Run a full live dashboard verification, capture exact state/screenshots, update `PROGRESS.md`, commit, and await `START BATCH 6`.
