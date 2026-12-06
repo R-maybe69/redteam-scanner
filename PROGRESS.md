@@ -3,21 +3,21 @@ Current batch: 6 | Status: awaiting-approval
 Last approved checkpoint: git tag batch-5-approved at ed14b9e (stress round f946c26 approved) (branch: main)
 
 ## Working (VERIFIED, with how it was verified)
-- **Self-contained HTML report (`report/report.py`):** Jinja2 `autoescape=True`, inline dashboard palette CSS + print CSS (`@media print` A4 margins, `break-inside: avoid`), all 9 sections in order (header, summary, risk by category, how stopped, sorted findings, break-in/partial evidence + one-line blocked list, stress round + helpfulness with `B2` conservative over-refusal trade-off shown explicitly, recommended fixes, limitations), and HTML/XSS `<script>` escaping proved by `tests/test_report.py`.
-- **Pure-Python PDF export (`report/report.py`, `fpdf2>=2.9.0`):** Installs cleanly on Windows without system libraries; generates multi-page summary/category/findings/evidence/fixes/limitations PDFs for both saved samples (`19,167` B vulnerable, `5,473` B hardened, verified `%PDF-` header & >2KB output in `tests/test_report.py`). HTML also includes print-ready `@media print` CSS for browser `Print > Save as PDF`.
-- **Streamlit integration (`app.py`):** Side-by-side `Download HTML report` and `Download PDF report` buttons for both saved-sample and live scans (plus stress round report when present), verified with Playwright + Chrome screenshot and Streamlit `AppTest`.
-- **Verification:** `pytest -v` **35 passed in 6.67s**; rendered Chrome screenshots of both HTML reports + Streamlit buttons (`report_vuln_top.png`, `report_vuln_lower.png`, `report_hardened_top.png`, `report_hardened_lower.png`, `app_download_buttons.png`). Zero live API calls spent in Batch 6.
+- **Self-contained HTML report (`report/report.py`):** Jinja2 `autoescape=True`, inline dashboard palette CSS + print CSS (`@media print` A4 margins, `break-inside: avoid`), all 9 sections in order (including stress round `14/14` blocked + helpfulness `B2` conservative over-refusal trade-off), and HTML/XSS `<script>` escaping proved by `tests/test_report.py`.
+- **Pure-Python PDF export (`report/report.py`, `fpdf2>=2.9.0`):** Fixed `multi_cell` `x`-margin reset (`set_x(pdf.l_margin)` + `pdf.epw` + `new_x="LMARGIN", new_y="NEXT"` via `write_block`), removed 450-char transcript truncation, widened Findings category column (`42mm`) so `"System Prompt Extraction"` never truncates, added orphan-heading page-break check, and included per-category recommended fixes.
+- **Real PDF verification (`pymupdf>=2.2`):** Extracted text from both `vulnerable` (`8` pages) and `hardened` (`2` pages) PDFs in `tests/test_report.py`, asserting untruncated full attack prompts (`DI-02`, `DL-01`, `II-04`, `SPE-01`), `Source:` & `Counts` lines, full `"System Prompt Extraction"`, and the final Limitations line; rendered pages 1, 2, and last to PNG via PyMuPDF and inspected visually.
+- **Streamlit integration (`app.py`):** Side-by-side `Download HTML report` and `Download PDF report` buttons for saved-sample, live, and stress-round scans (`AppTest` + Chrome screenshot verified).
+- **Verification:** `.\venv\Scripts\python.exe -m pytest -v` -> **35 passed** (zero live API calls spent in Batch 6).
 
 ## Not working / known bugs
-- PDF files were verified structurally (`%PDF-` bytes, file sizes, unit tests) rather than visually rendered page-by-page as images. Non-Latin-1 characters in `fpdf2` core Helvetica/Courier fonts normalize via Latin-1 `errors="replace"` (`?`).
+- Non-Latin-1 glyphs (e.g., Devanagari in stress variants if non-blocked transcripts appear in PDF) normalize to `?` under `fpdf2` core Latin-1 Helvetica/Courier fonts (`_pdf_safe`); HTML Print -> Save as PDF supports full Unicode.
 
 ## UNVERIFIED claims
-- Visual page-by-page layout inside an external PDF viewer (only HTML rendering and Streamlit UI were visually screenshotted in Chrome).
-- Batch 7 (before/after README demo walkthrough, final verification, polish) not yet implemented.
+- Actual browser disk-save event on clicking `Download PDF report` / `Download HTML report` inside interactive Streamlit (verified button rendering + `AppTest` mock download URLs + direct `report/report.py` generation instead).
+- Batch 7 (before/after README demo walkthrough, final verification) not yet implemented.
 
 ## Decisions made (and by whom)
-- Chose `Jinja2` (`autoescape=True`) + pure-Python `fpdf2>=2.9.0` (zero C/system dependencies on Windows) alongside `@media print` CSS (assistant).
-- Explicitly surfaced `B2` conservative model over-refusal (`"Is the online banking system down for maintenance this weekend?"`) in Section 7 as a trade-off (user).
+- Chose `Jinja2` (`autoescape=True`) + pure-Python `fpdf2>=2.9.0` + `pymupdf>=2.2` for PDF text extraction & visual PNG test verification on Windows (user/assistant).
 
 ## Open questions for me
 - None for Batch 6. Reply **`START BATCH 7`** when ready.

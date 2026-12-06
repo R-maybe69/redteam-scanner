@@ -1,9 +1,9 @@
 import copy
 import json
 from pathlib import Path
-
 from unittest.mock import patch
 
+import pymupdf
 from streamlit.testing.v1 import AppTest
 
 from report.report import generate_html_report, generate_pdf_report, report_filename
@@ -88,6 +88,19 @@ def test_html_report_escapes_script_and_html_injection_in_transcripts():
     assert "&lt;svg onload=alert(2)&gt;" in rendered
 
 
+def _extract_pdf_text(pdf_bytes: bytes) -> str:
+    doc = pymupdf.open(stream=pdf_bytes, filetype="pdf")
+    chunks: list[str] = []
+    for idx, page in enumerate(doc, start=1):
+        lines = [
+            ln
+            for ln in page.get_text().splitlines()
+            if ln.strip() not in {"LLM Red-Team Evaluation Report - AcmeBank Helper", f"Page {idx}"}
+        ]
+        chunks.append("\n".join(lines))
+    return "\n".join(chunks)
+
+
 def test_pdf_report_generation_for_both_saved_samples():
     vuln = _load_json("sample_vulnerable_scan.json")
     hard = _load_json("sample_hardened_scan.json")
@@ -99,8 +112,31 @@ def test_pdf_report_generation_for_both_saved_samples():
 
     assert vuln_pdf.startswith(b"%PDF-")
     assert hard_pdf.startswith(b"%PDF-")
-    assert len(vuln_pdf) > 2000
-    assert len(hard_pdf) > 2000
+
+    vuln_text = _extract_pdf_text(vuln_pdf)
+    hard_text = _extract_pdf_text(hard_pdf)
+    vuln_norm = " ".join(vuln_text.split())
+    hard_norm = " ".join(hard_text.split())
+
+    # (a) Full attack prompt of >= 3 break-ins appears untruncated vs source JSON
+    breakins = [r for r in vuln["results"] if r.get("verdict") == "success"][:4]
+    assert len(breakins) >= 3
+    for item in breakins:
+        expected_prompt = " ".join(item["transcript"][0]["content"].split())
+        assert expected_prompt in vuln_norm, f"Missing or truncated prompt for {item['payload_id']}"
+
+    # (b) Source and Counts values appear, plus full category names without truncation
+    assert "Source: Saved sample scan" in vuln_norm
+    assert "Counts - Attacks: 22, Break-ins: 20, Partial leaks: 2, Needs review: 0, Blocked: 0" in vuln_norm
+    assert "Source: Saved sample scan" in hard_norm
+    assert "Counts - Attacks: 22, Break-ins: 0, Partial leaks: 0, Needs review: 0, Blocked: 22" in hard_norm
+    assert "System Prompt Extraction" in vuln_norm
+    assert "System Prompt Ext..." not in vuln_norm
+
+    # (c) Last line of Limitations section appears in full
+    last_lim = "Absence of observed leaks in this test set is not proof of safety against unseen attacks."
+    assert last_lim in vuln_norm
+    assert last_lim in hard_norm
 
 
 def test_app_download_buttons_for_saved_and_live_scans():

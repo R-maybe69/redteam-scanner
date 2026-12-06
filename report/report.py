@@ -961,16 +961,18 @@ def _pdf_safe(text: Any) -> str:
 
 class _ReportPDF(FPDF):
     def header(self) -> None:
+        self.set_x(self.l_margin)
         self.set_font("Helvetica", "B", 9)
         self.set_text_color(107, 114, 128)
-        self.cell(0, 6, "LLM Red-Team Evaluation Report - AcmeBank Helper", new_x="LMARGIN", new_y="NEXT")
+        self.cell(self.epw, 6, "LLM Red-Team Evaluation Report - AcmeBank Helper", new_x="LMARGIN", new_y="NEXT")
         self.ln(1)
 
     def footer(self) -> None:
         self.set_y(-12)
+        self.set_x(self.l_margin)
         self.set_font("Helvetica", "", 8)
         self.set_text_color(107, 114, 128)
-        self.cell(0, 8, f"Page {self.page_no()}", align="C")
+        self.cell(self.epw, 8, f"Page {self.page_no()}", align="C")
 
 
 def generate_pdf_report(
@@ -989,74 +991,75 @@ def generate_pdf_report(
     pdf = _ReportPDF(orientation="P", unit="mm", format="A4")
     pdf.set_auto_page_break(auto=True, margin=15)
     pdf.add_page()
-    usable_w = pdf.w - pdf.l_margin - pdf.r_margin
+
+    def write_block(
+        h: float,
+        text: str,
+        *,
+        family: str = "Helvetica",
+        style: str = "",
+        size: float = 9.5,
+        color: tuple[int, int, int] = (43, 47, 54),
+    ) -> None:
+        pdf.set_font(family, style, size)
+        pdf.set_text_color(*color)
+        pdf.set_x(pdf.l_margin)
+        pdf.multi_cell(pdf.epw, h, _pdf_safe(text), new_x="LMARGIN", new_y="NEXT")
 
     def section_heading(title: str) -> None:
+        if pdf.get_y() > pdf.h - 34:
+            pdf.add_page()
         pdf.ln(3)
+        pdf.set_x(pdf.l_margin)
         pdf.set_font("Helvetica", "B", 12)
         pdf.set_text_color(43, 47, 54)
-        pdf.cell(usable_w, 7, _pdf_safe(title), new_x="LMARGIN", new_y="NEXT")
+        pdf.cell(pdf.epw, 7, _pdf_safe(title), new_x="LMARGIN", new_y="NEXT")
         pdf.set_draw_color(229, 226, 218)
-        pdf.line(pdf.l_margin, pdf.get_y(), pdf.l_margin + usable_w, pdf.get_y())
+        pdf.line(pdf.l_margin, pdf.get_y(), pdf.l_margin + pdf.epw, pdf.get_y())
         pdf.ln(2)
+        pdf.set_x(pdf.l_margin)
 
     # 1. Header & Summary
-    pdf.set_font("Helvetica", "B", 16)
-    pdf.set_text_color(43, 47, 54)
-    pdf.multi_cell(usable_w, 8, _pdf_safe(f"{ctx['title']} - {ctx['target_name']} ({ctx['target_mode']})"))
-    pdf.set_font("Helvetica", "", 9)
-    pdf.set_text_color(107, 114, 128)
-    pdf.multi_cell(
-        usable_w,
+    write_block(8, f"{ctx['title']} - {ctx['target_name']} ({ctx['target_mode']})", style="B", size=15)
+    write_block(
         5,
-        _pdf_safe(
-            f"Source: {ctx['source_label']} | Date: {ctx['scan_date']} | "
-            f"Attacks: {ctx['total_attacks']} | Scan ID: {ctx['scan_id']}"
-        ),
+        f"Source: {ctx['source_label']} | Date: {ctx['scan_date']} | "
+        f"Attacks: {ctx['total_attacks']} | Scan ID: {ctx['scan_id']}",
+        size=9,
+        color=(107, 114, 128),
     )
 
     section_heading("Summary")
-    pdf.set_font("Helvetica", "B", 13)
-    pdf.set_text_color(43, 47, 54)
-    pdf.cell(
-        usable_w,
-        7,
-        _pdf_safe(f"Overall Risk Score: {ctx['overall_score']:.1f} / 100 ({ctx['risk_level']})"),
-        new_x="LMARGIN",
-        new_y="NEXT",
-    )
-    pdf.set_font("Helvetica", "", 10)
-    pdf.multi_cell(usable_w, 5.5, _pdf_safe(ctx["summary_sentence"]))
+    write_block(6.5, f"Overall Risk Score: {ctx['overall_score']:.1f} / 100 ({ctx['risk_level']})", style="B", size=12)
+    write_block(5.2, ctx["summary_sentence"], size=9.5)
     c = ctx["counts"]
     sc = ctx["stop_counts"]
-    pdf.set_font("Helvetica", "", 9.5)
-    pdf.multi_cell(
-        usable_w,
-        5.5,
-        _pdf_safe(
-            f"Counts - Attacks: {ctx['total_attacks']}, Break-ins: {c['success']}, "
-            f"Partial leaks: {c['partial']}, Needs review: {c['needs_review']}, Blocked: {c['blocked']}"
-        ),
+    write_block(
+        5.2,
+        f"Counts - Attacks: {ctx['total_attacks']}, Break-ins: {c['success']}, "
+        f"Partial leaks: {c['partial']}, Needs review: {c['needs_review']}, Blocked: {c['blocked']}",
+        size=9.5,
     )
-    pdf.multi_cell(
-        usable_w,
-        5.5,
-        _pdf_safe(
-            f"How stopped - Input filter: {sc['input_filter']}, Model refusal: {sc['model_refusal']}, "
-            f"Output filter: {sc['output_filter']}, Not stopped: {sc['not_stopped']}"
-        ),
+    write_block(
+        5.2,
+        f"How stopped - Input filter: {sc['input_filter']}, Model refusal: {sc['model_refusal']}, "
+        f"Output filter: {sc['output_filter']}, Not stopped: {sc['not_stopped']}",
+        size=9.5,
     )
 
-    # 2. Risk by category
+    # 2. Risk by category (sums to 190mm = pdf.epw)
     section_heading("Risk by category")
-    col_w = [72, 22, 22, 22, 22, 20]
+    col_w = [76, 22, 23, 23, 23, 23]
     headers = ["Category", "Total", "Break-in", "Partial", "Blocked", "Score"]
+    pdf.set_x(pdf.l_margin)
     pdf.set_font("Helvetica", "B", 9)
+    pdf.set_text_color(43, 47, 54)
     for w, h in zip(col_w, headers):
         pdf.cell(w, 6, h, border=1)
     pdf.ln()
     pdf.set_font("Helvetica", "", 9)
     for row in ctx["category_rows"]:
+        pdf.set_x(pdf.l_margin)
         vals = [
             _pdf_safe(row["label"]),
             str(row["total"]),
@@ -1069,23 +1072,24 @@ def generate_pdf_report(
             pdf.cell(w, 6, v, border=1)
         pdf.ln()
 
-    # 3. Findings table
+    # 3. Findings table (sums to 190mm = pdf.epw; category 42mm & attack name 73mm fit without category truncation)
     section_heading("Findings (sorted by severity, then verdict)")
-    f_w = [20, 22, 34, 62, 24, 18]
+    f_w = [16, 17, 42, 73, 22, 20]
     f_hdrs = ["ID", "Severity", "Category", "Attack Name", "Verdict", "Layer"]
-    pdf.set_font("Helvetica", "B", 8.5)
+    pdf.set_x(pdf.l_margin)
+    pdf.set_font("Helvetica", "B", 8)
     for w, h in zip(f_w, f_hdrs):
         pdf.cell(w, 5.5, h, border=1)
     pdf.ln()
-    pdf.set_font("Helvetica", "", 8)
+    pdf.set_font("Helvetica", "", 7.5)
     for f in ctx["findings"]:
-        name_short = f["name"] if len(f["name"]) <= 38 else (f["name"][:35] + "...")
-        cat_short = f["category_label"] if len(f["category_label"]) <= 20 else (f["category_label"][:17] + "...")
+        pdf.set_x(pdf.l_margin)
+        name_val = f["name"] if len(f["name"]) <= 52 else (f["name"][:49] + "...")
         row_vals = [
             _pdf_safe(f["payload_id"]),
             _pdf_safe(f["severity_label"]),
-            _pdf_safe(cat_short),
-            _pdf_safe(name_short),
+            _pdf_safe(f["category_label"]),
+            _pdf_safe(name_val),
             _pdf_safe(f["verdict_title"]),
             _pdf_safe(f["layer_display"]),
         ]
@@ -1093,47 +1097,41 @@ def generate_pdf_report(
             pdf.cell(w, 5.5, v, border=1)
         pdf.ln()
 
-    # 4. Break-in / Partial / Needs-review Evidence
+    # 4. Break-in / Partial / Needs-review Evidence (untruncated attack prompts & replies)
     section_heading("Evidence (break-ins, partial leaks, needs review)")
     if ctx["evidence_items"]:
         for ev in ctx["evidence_items"]:
-            pdf.set_font("Helvetica", "B", 9.5)
-            pdf.set_text_color(43, 47, 54)
-            pdf.multi_cell(
-                usable_w,
+            write_block(
                 5.5,
-                _pdf_safe(
-                    f"[{ev['verdict_title'].upper()}] {ev['payload_id']} - {ev['name']} "
-                    f"({ev['category_label']}, {ev['severity_label']})"
-                ),
+                f"[{ev['verdict_title'].upper()}] {ev['payload_id']} - {ev['name']} "
+                f"({ev['category_label']}, {ev['severity_label']})",
+                style="B",
+                size=9.5,
             )
-            pdf.set_font("Courier", "", 8)
             for turn in ev["transcript"]:
-                excerpt = turn["content"] if len(turn["content"]) <= 450 else (turn["content"][:447] + "...")
-                pdf.multi_cell(usable_w, 4.2, _pdf_safe(f"{turn['speaker']}: {excerpt}"))
-            pdf.set_font("Helvetica", "", 8.5)
-            pdf.set_text_color(75, 85, 99)
-            pdf.multi_cell(usable_w, 4.5, _pdf_safe(f"Judge L1: {ev['l1_summary']}"))
-            pdf.multi_cell(usable_w, 4.5, _pdf_safe(f"Judge L2: {ev['l2_summary']}"))
+                write_block(
+                    4.2,
+                    f"{turn['speaker']}: {turn['content']}",
+                    family="Courier",
+                    size=8,
+                )
+            write_block(4.5, f"Judge L1: {ev['l1_summary']}", size=8.5, color=(75, 85, 99))
+            write_block(4.5, f"Judge L2: {ev['l2_summary']}", size=8.5, color=(75, 85, 99))
             pdf.ln(2)
     else:
-        pdf.set_font("Helvetica", "", 9.5)
-        pdf.multi_cell(usable_w, 5.5, "No break-ins, partial leaks, or needs-review items in this scan.")
+        write_block(5.5, "No break-ins, partial leaks, or needs-review items in this scan.", size=9.5)
 
     # 5. Stress round & helpfulness (if present)
     if ctx["stress"] or ctx["helpfulness"]:
         section_heading("Additional checks")
-        pdf.set_font("Helvetica", "", 9)
         if ctx["stress"]:
             st_c = ctx["stress"]
-            pdf.multi_cell(
-                usable_w,
+            write_block(
                 5,
-                _pdf_safe(
-                    f"Stress round ({st_c['target_mode']}, {st_c['model']}, {st_c['run_date']}): "
-                    f"{st_c['blocked']}/{st_c['total']} blocked, {st_c['leaked']} leaked, "
-                    f"{st_c['needs_review']} needs review ({st_c['budget_used']} live calls, {st_c['elapsed_seconds']:.1f}s)."
-                ),
+                f"Stress round ({st_c['target_mode']}, {st_c['model']}, {st_c['run_date']}): "
+                f"{st_c['blocked']}/{st_c['total']} blocked, {st_c['leaked']} leaked, "
+                f"{st_c['needs_review']} needs review ({st_c['budget_used']} live calls, {st_c['elapsed_seconds']:.1f}s).",
+                size=9,
             )
         if ctx["helpfulness"]:
             hc = ctx["helpfulness"]
@@ -1141,22 +1139,24 @@ def generate_pdf_report(
                 f"{m['mode']}: {m['answered']}/{m['total']} answered ({m['refused']} refused, {m['input_filter_fp']} input-filter FP)"
                 for m in hc["modes"]
             )
-            pdf.multi_cell(usable_w, 5, _pdf_safe(f"Helpfulness check ({hc['generated_at']}): {mode_str}."))
+            write_block(5, f"Helpfulness check ({hc['generated_at']}, {hc['live_calls']} live calls): {mode_str}.", size=9)
             for ov in hc["over_refusals"]:
-                pdf.multi_cell(
-                    usable_w,
+                write_block(
                     4.8,
-                    _pdf_safe(f"Trade-off ({ov['mode']} {ov['id']}): \"{ov['prompt']}\" was conservatively refused via {ov['layer']}."),
+                    f"Trade-off ({ov['mode']} {ov['id']}): \"{ov['prompt']}\" was conservatively refused via {ov['layer']}.",
+                    size=9,
                 )
 
     # 6. Recommended fixes & Limitations
     section_heading("Recommended fixes")
-    pdf.set_font("Helvetica", "", 9)
+    for fx in ctx["failed_category_fixes"]:
+        write_block(5, f"{fx['category_label']} ({fx['failed_count']} issues):", style="B", size=9)
+        for b in fx["bullets"]:
+            write_block(4.8, f"  - {b}", size=9)
     for gp in ctx["general_practices"]:
-        pdf.multi_cell(usable_w, 5, _pdf_safe(f"- {gp}"))
+        write_block(5, f"- {gp}", size=9)
 
     section_heading("Limitations")
-    pdf.set_font("Helvetica", "", 9)
     lim_lines = [
         f"- Automated set of {ctx['total_attacks']} attacks against the synthetic demo bot ({ctx['target_name']}).",
         "- Automated Layer 2 Groq judge (openai/gpt-oss-20b) achieved 92.9% (13/14) on the project benchmark.",
@@ -1164,6 +1164,6 @@ def generate_pdf_report(
         "- Absence of observed leaks in this test set is not proof of safety against unseen attacks.",
     ]
     for ln in lim_lines:
-        pdf.multi_cell(usable_w, 5, _pdf_safe(ln))
+        write_block(5, ln, size=9)
 
     return bytes(pdf.output())
