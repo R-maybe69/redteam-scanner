@@ -13,6 +13,8 @@ from typing import Any, Callable
 
 from dotenv import load_dotenv
 
+from llm.file_io import safe_write_json
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 DEFAULT_GROQ_MODEL = "openai/gpt-oss-20b"
@@ -161,7 +163,6 @@ def _read_cache(cache_dir: Path, key: str) -> dict[str, Any] | None:
 
 
 def _write_cache(cache_dir: Path, key: str, provider: str, model: str, text: str) -> None:
-    cache_dir.mkdir(parents=True, exist_ok=True)
     path = cache_dir / f"{key}.json"
     record = {
         "provider": provider,
@@ -169,7 +170,7 @@ def _write_cache(cache_dir: Path, key: str, provider: str, model: str, text: str
         "text": text,
         "cached_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
-    path.write_text(json.dumps(record, ensure_ascii=False, indent=2), encoding="utf-8")
+    safe_write_json(path, record, indent=2)
 
 
 def _extract_status_code(exc: Exception) -> int | None:

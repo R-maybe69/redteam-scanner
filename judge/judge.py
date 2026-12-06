@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from llm.file_io import safe_write_json
 from llm.provider import LLMProviderError, ProviderConfig, RequestBudget, chat_with_meta
 from scoring.score import score_scan
 from targets.demo_bot import CANARY_CONFIG, REFUSAL_MESSAGE, _PROMPT_LEAK_MARKERS
@@ -530,5 +531,5 @@ def save_judged_scan(
     payload = dict(judged_data)
     if "scoring" not in payload:
         payload["scoring"] = score_scan(payload)
-    out.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+    safe_write_json(out, payload, indent=2)
     return out

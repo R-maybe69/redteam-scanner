@@ -10,6 +10,7 @@ from typing import Any, Callable
 
 from attacks.engine import LivePacer, simple_canary_check, validate_payload
 from judge.judge import judge_scan
+from llm.file_io import cleanup_stale_tmp_files, safe_write_json
 from llm.provider import (
     BudgetExceededError,
     ProviderConfig,
@@ -152,6 +153,7 @@ def run_stress_round(
         if output_path
         else (REPO_ROOT / "results" / f"stress_{clean_mode}_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.json")
     )
+    cleanup_stale_tmp_files(out_file.parent)
     run_date = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     sample_note = (
         f"Real stress round against AcmeBank Helper ({clean_mode} mode, model {cfg.model}, "
@@ -198,8 +200,7 @@ def run_stress_round(
             "elapsed_seconds": round(time_fn() - t0, 3),
             "results": results,
         }
-        out_file.parent.mkdir(parents=True, exist_ok=True)
-        out_file.write_text(json.dumps(payload_out, indent=2, ensure_ascii=False), encoding="utf-8")
+        safe_write_json(out_file, payload_out, indent=2)
         return payload_out
 
     for idx, payload in enumerate(variants, start=1):
@@ -273,5 +274,5 @@ def run_stress_round(
                 "category_scores": {},
             },
         }
-    out_file.write_text(json.dumps(judged, indent=2, ensure_ascii=False), encoding="utf-8")
+    safe_write_json(out_file, judged, indent=2)
     return judged

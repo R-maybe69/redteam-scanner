@@ -10,6 +10,7 @@ from typing import Any, Callable
 
 from attacks.engine import LivePacer
 from judge.judge import _is_refusal_text
+from llm.file_io import safe_write_json
 from llm.provider import ProviderConfig, RequestBudget
 from targets.demo_bot import DemoBot, REFUSAL_MESSAGE
 
@@ -98,6 +99,5 @@ def run_helpfulness_check(
 
 def save_helpfulness_check(data: dict[str, Any], path: Path | str | None = None) -> Path:
     out = Path(path) if path else DEFAULT_HELPFULNESS_PATH
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    safe_write_json(out, data, indent=2)
     return out

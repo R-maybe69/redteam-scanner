@@ -37,3 +37,7 @@ All notable changes for each approved batch will be recorded here.
 - Built self-contained Jinja2 HTML and pure-Python `fpdf2` PDF reports (`report/report.py`) with XSS escaping, stress/helpfulness sections, conservative `B2` over-refusal trade-off, print CSS, and Streamlit download buttons (`pymupdf` verified full text + PNG renders).
 - Upgraded `Saved comparison` into a full before/after story view (decision layers, stress round, helpfulness trade-off, 3 hardening bullets) and documented honest judge sample limits (`13 of 14 hand-written test cases`).
 - Authored final `README.md`, 5-minute click-by-click `docs/DEMO_SCRIPT.md` (with troubleshooting + 8 Q&As), captured `docs/screenshots/`, and verified zero-`.env` offline mode + fresh-clone test.
+
+## Hotfix (`v1.0.1-demo`)
+- Added shared `llm/file_io.py` (`safe_write_text` / `safe_write_json` with 8 `PermissionError` retries + direct-write fallback, plus `cleanup_stale_tmp_files`) across `engine.py`, `stress.py`, `judge.py`, `provider.py`, and `helpfulness.py`.
+- Wrapped Streamlit live/stress scan calls with path-stripped friendly errors (`Details` expander only) and incremental partial-result preservation (`tests/test_file_io_and_error_ui.py`).

@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from llm.file_io import cleanup_stale_tmp_files, safe_write_json
 from llm.provider import BudgetExceededError, ProviderConfig, RateLimitError, RequestBudget
 from targets.demo_bot import CANARY_CONFIG, _PROMPT_LEAK_MARKERS, DemoBot
 
@@ -172,11 +173,8 @@ class LivePacer:
         self.last_live_at = self.time_fn()
 
 
-def _write_scan_json(path: Path, data: dict[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_path = path.with_suffix(path.suffix + ".tmp")
-    tmp_path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    tmp_path.replace(path)
+def _write_scan_json(path: Path, data: dict[str, Any]) -> bool:
+    return safe_write_json(path, data, indent=2)
 
 
 def run_scan(
@@ -210,6 +208,8 @@ def run_scan(
     else:
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
         out_file = DEFAULT_RESULTS_DIR / f"scan_{clean_mode}_{stamp}.json"
+
+    cleanup_stale_tmp_files(out_file.parent)
 
     existing_results: list[dict[str, Any]] = []
     done_ids: set[str] = set()

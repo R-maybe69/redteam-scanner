@@ -1,6 +1,6 @@
 # STATE
-Current batch: 7 (Final) | Status: awaiting-review (`v1.0-demo` ready)
-Last approved checkpoint: git tag batch-6-approved at 0dd29c3 (branch: main)
+Current batch: 7 (Final + v1.0.1-demo hotfix) | Status: verified (`v1.0.1-demo` ready)
+Last approved checkpoint: git tag batch-6-approved at 0dd29c3 (v1.0-demo at d108c6d) (branch: main)
 
 ## Working (VERIFIED, with how it was verified)
 - **Full end-to-end pipeline:** `llm/provider.py` (Gemini + Groq, retry, disk cache, daily-quota fail-fast), `targets/demo_bot.py` (`VULNERABLE` / `HARDENED`), `targets/helpfulness.py`, `attacks/` (`22` base + `14` stress variants), `judge/judge.py` (L1 deterministic + L2 Groq), `scoring/score.py` (0–100), `app.py` (light UI, comparison story view, stress round, downloads), `report/report.py` (escaped HTML + pure-Python `fpdf2` PDF).

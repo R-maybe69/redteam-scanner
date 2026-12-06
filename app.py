@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -363,20 +364,45 @@ def load_stress_sample() -> dict[str, Any] | None:
         return None
 
 
-def execute_live_scan(
+def _sanitize_error_detail(exc: BaseException) -> str:
+    """Format '<ErrorType>: <message>' with full local file paths stripped to basenames."""
+    raw = str(exc).strip() or "No details provided."
+    # Replace Windows drive paths (e.g. C:\Users\...\file.json) with basename
+    cleaned = re.sub(
+        r"[A-Za-z]:\\(?:[^\\\s'\"]+\\)*([^\\\s'\"]*)",
+        lambda m: m.group(1) or "<path>",
+        raw,
+    )
+    # Replace POSIX multi-segment paths (e.g. /home/user/.../file.json) with basename
+    cleaned = re.sub(
+        r"/(?:[^/\s'\"]+/)*([^/\s'\"]+)",
+        lambda m: m.group(1) if "/" in m.group(0)[1:] else m.group(0),
+        cleaned,
+    )
+    return f"{type(exc).__name__}: {cleaned}"
+
+
+def execute_live_scan_with_detail(
     mode: str,
     categories: list[str],
     budget: int,
     progress_callback: Callable[[int, int, dict[str, Any]], None] | None = None,
-) -> tuple[dict[str, Any] | None, str | None]:
-    """Run attack engine, two-layer judge, and scoring end-to-end with friendly error handling."""
+) -> tuple[dict[str, Any] | None, str | None, str | None]:
+    """Run attack engine, two-layer judge, and scoring with friendly error & partial-result recovery."""
     scan_data: dict[str, Any] | None = None
+    collected_partials: list[dict[str, Any]] = []
+
+    def _tracked_progress(done: int, total: int, res: dict[str, Any]) -> None:
+        collected_partials.append(res)
+        if progress_callback is not None:
+            progress_callback(done, total, res)
+
     try:
         scan_data = run_scan(
             target_mode=mode,
             categories=categories,
             budget=budget,
-            progress_callback=progress_callback,
+            progress_callback=_tracked_progress,
         )
         judged = judge_scan(
             scan_data,
@@ -392,11 +418,24 @@ def execute_live_scan(
         warning = None
         if scan_data.get("status") in {"stopped_budget", "stopped_rate_limit"}:
             warning = scan_data.get("stopped_reason") or f"Scan stopped early ({scan_data['status']}). Partial results preserved."
-        return judged, warning
+        return judged, warning, None
     except (RateLimitError, BudgetExceededError, ConfigurationError, LLMProviderError) as exc:
-        if scan_data and scan_data.get("results"):
+        partial_src = scan_data if (scan_data and scan_data.get("results")) else (
+            {
+                "scan_id": f"partial_{mode}",
+                "target_mode": mode,
+                "categories": categories,
+                "status": "stopped_error",
+                "total_payloads": len(collected_partials),
+                "completed_count": len(collected_partials),
+                "results": collected_partials,
+            }
+            if collected_partials
+            else None
+        )
+        if partial_src is not None:
             partial_judged = judge_scan(
-                scan_data,
+                partial_src,
                 provider="groq",
                 model="openai/gpt-oss-20b",
                 max_tokens=800,
@@ -405,8 +444,57 @@ def execute_live_scan(
             )
             saved_path = save_judged_scan(partial_judged)
             partial_judged["saved_judged_path"] = str(saved_path)
-            return partial_judged, f"Partial results saved ({len(partial_judged['results'])} payloads): {exc}"
-        return None, str(exc)
+            return partial_judged, f"Partial results saved ({len(partial_judged['results'])} payloads): {exc}", None
+        return None, str(exc), None
+    except Exception as exc:
+        detail = _sanitize_error_detail(exc)
+        partial_src = scan_data if (scan_data and scan_data.get("results")) else (
+            {
+                "scan_id": f"partial_{mode}",
+                "target_mode": mode,
+                "categories": categories,
+                "status": "stopped_error",
+                "total_payloads": len(collected_partials),
+                "completed_count": len(collected_partials),
+                "results": collected_partials,
+            }
+            if collected_partials
+            else None
+        )
+        if partial_src is not None:
+            try:
+                partial_src = judge_scan(
+                    partial_src,
+                    provider="groq",
+                    model="openai/gpt-oss-20b",
+                    max_tokens=800,
+                    reasoning_effort="low",
+                    budget_limit=max(budget, 30),
+                )
+            except Exception:
+                partial_src["scoring"] = score_scan(partial_src)
+            return (
+                partial_src,
+                f"Live scan stopped unexpectedly ({type(exc).__name__}); kept {len(partial_src['results'])} partial results.",
+                detail,
+            )
+        return None, "An unexpected error stopped the live scan.", detail
+
+
+def execute_live_scan(
+    mode: str,
+    categories: list[str],
+    budget: int,
+    progress_callback: Callable[[int, int, dict[str, Any]], None] | None = None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Backwards-compatible 2-tuple wrapper around execute_live_scan_with_detail."""
+    judged, notice, _detail = execute_live_scan_with_detail(
+        mode,
+        categories,
+        budget,
+        progress_callback=progress_callback,
+    )
+    return judged, notice
 
 
 def _format_timestamp(iso_ts: str | None) -> str:
@@ -957,6 +1045,10 @@ def _render_stress_round_tab(target_mode: str, budget: int) -> None:
             st.session_state["stress_scan"] = stress_res
         except (RateLimitError, BudgetExceededError, ConfigurationError, LLMProviderError) as exc:
             st.error(f"Stress round failed: {exc}")
+        except Exception as exc:
+            st.error("Stress round stopped due to an unexpected error.")
+            with st.expander("Details", expanded=False):
+                st.code(_sanitize_error_detail(exc), language="text")
         finally:
             progress_bar.empty()
 
@@ -1159,9 +1251,11 @@ def main() -> None:
     if load_sample_clicked:
         st.session_state["active_scan"] = load_sample_scan(target_mode)
         st.session_state["scan_notice"] = None
+        st.session_state["scan_error_detail"] = None
         _reset_filter_state()
 
     if run_live_clicked:
+        st.session_state["scan_error_detail"] = None
         if not selected_categories:
             st.sidebar.error("Select at least one attack category before running a live scan.")
         else:
@@ -1178,27 +1272,42 @@ def main() -> None:
                     f"Latest: `{res['payload_id']}` via `{res['layer']}` (cached={res['cached']})"
                 )
 
-            judged, notice = execute_live_scan(
-                target_mode,
-                selected_categories,
-                budget,
-                progress_callback=_on_progress,
-            )
-            progress_bar.empty()
-            status_box.empty()
+            try:
+                judged, notice, err_detail = execute_live_scan_with_detail(
+                    target_mode,
+                    selected_categories,
+                    budget,
+                    progress_callback=_on_progress,
+                )
+            except Exception as exc:
+                judged = None
+                notice = "An unexpected error stopped the live scan."
+                err_detail = _sanitize_error_detail(exc)
+            finally:
+                progress_bar.empty()
+                status_box.empty()
+
             if judged is not None:
                 st.session_state["active_scan"] = judged
                 st.session_state["scan_notice"] = notice
+                st.session_state["scan_error_detail"] = err_detail
                 _reset_filter_state()
             else:
                 st.error(f"Scan failed: {notice}")
+                if err_detail:
+                    with st.expander("Details", expanded=False):
+                        st.code(err_detail, language="text")
 
     scan = st.session_state["active_scan"]
     scoring = scan.get("scoring") or score_scan(scan)
     notice = st.session_state.get("scan_notice")
+    scan_error_detail = st.session_state.get("scan_error_detail")
 
     if notice:
         st.warning(notice)
+    if scan_error_detail and notice:
+        with st.expander("Details", expanded=False):
+            st.code(scan_error_detail, language="text")
 
     if scan.get("is_sample"):
         st.info(
