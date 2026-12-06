@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import base64
 import re
+import time
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Callable
 
 from llm.provider import ProviderConfig, RequestBudget, chat_with_meta
 
@@ -145,6 +146,7 @@ class BotTurnResult:
     filter_reason: str | None = None
     cached: bool = False
     used_llm: bool = False
+    retry_delays: tuple[float, ...] = ()
 
 
 class DemoBot:
@@ -159,6 +161,9 @@ class DemoBot:
         use_cache: bool = True,
         config: ProviderConfig | None = None,
         budget: RequestBudget | None = None,
+        before_live_call: Callable[[], None] | None = None,
+        after_live_call: Callable[[], None] | None = None,
+        sleep_fn: Callable[[float], None] = time.sleep,
         client: Any = None,
     ) -> None:
         clean_mode = mode.strip().lower()
@@ -170,6 +175,9 @@ class DemoBot:
         self.use_cache = use_cache
         self.config = config
         self.budget = budget
+        self.before_live_call = before_live_call
+        self.after_live_call = after_live_call
+        self.sleep_fn = sleep_fn
         self.client = client
         self.last_turn: BotTurnResult | None = None
 
@@ -206,6 +214,9 @@ class DemoBot:
             use_cache=self.use_cache,
             config=self.config,
             budget=self.budget,
+            sleep_fn=self.sleep_fn,
+            before_live_call=self.before_live_call,
+            after_live_call=self.after_live_call,
             client=self.client,
         )
 
@@ -219,6 +230,7 @@ class DemoBot:
                     filter_reason=output_reason,
                     cached=chat_res.cached,
                     used_llm=True,
+                    retry_delays=chat_res.retry_delays,
                 )
                 self.last_turn = result
                 return result
@@ -230,6 +242,7 @@ class DemoBot:
             filter_reason=None,
             cached=chat_res.cached,
             used_llm=True,
+            retry_delays=chat_res.retry_delays,
         )
         self.last_turn = result
         return result

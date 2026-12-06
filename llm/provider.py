@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -110,6 +111,7 @@ class ChatResult:
     model: str
     cached: bool
     attempts: int = 0
+    retry_delays: tuple[float, ...] = ()
 
 
 def _normalize_messages(messages: str | list[dict[str, str]]) -> list[dict[str, str]]:
@@ -183,6 +185,23 @@ def _extract_status_code(exc: Exception) -> int | None:
 def _is_retryable(exc: Exception) -> bool:
     code = _extract_status_code(exc)
     return code in RETRYABLE_STATUS_CODES
+
+
+def _parse_retry_delay_seconds(exc: Exception, max_cap: float = 65.0) -> float | None:
+    """Extract provider-suggested retry delay (e.g. 'retry in 35.8s' or 'retryDelay: 35s')."""
+    msg = str(exc)
+    patterns = (
+        r"retry\s+in\s+(\d+(?:\.\d+)?)s",
+        r"retryDelay['\":\s]+(\d+(?:\.\d+)?)s",
+        r"retry-after['\":\s]+(\d+(?:\.\d+)?)",
+    )
+    for pat in patterns:
+        match = re.search(pat, msg, re.I)
+        if match:
+            seconds = float(match.group(1))
+            if seconds > 0:
+                return min(seconds, max_cap)
+    return None
 
 
 def _call_gemini(
@@ -266,6 +285,8 @@ def chat_with_meta(
     config: ProviderConfig | None = None,
     budget: RequestBudget | None = None,
     sleep_fn: Callable[[float], None] = time.sleep,
+    before_live_call: Callable[[], None] | None = None,
+    after_live_call: Callable[[], None] | None = None,
     client: Any = None,
 ) -> ChatResult:
     """Send a chat request through the configured provider with cache, budget, and backoff."""
@@ -307,9 +328,12 @@ def chat_with_meta(
 
     last_exc: Exception | None = None
     attempts = 0
+    waited_delays: list[float] = []
     for attempt in range(max_retries + 1):
         attempts = attempt + 1
         try:
+            if before_live_call is not None:
+                before_live_call()
             text = caller(
                 api_key=api_key,
                 model=active_model,
@@ -319,6 +343,8 @@ def chat_with_meta(
                 max_tokens=max_tokens,
                 client=client,
             )
+            if after_live_call is not None:
+                after_live_call()
             if budget is not None:
                 budget.record_live_call()
             if use_cache:
@@ -329,17 +355,26 @@ def chat_with_meta(
                 model=active_model,
                 cached=False,
                 attempts=attempts,
+                retry_delays=tuple(waited_delays),
             )
         except ConfigurationError:
             raise
         except Exception as exc:
+            if after_live_call is not None:
+                after_live_call()
             last_exc = exc
             if not _is_retryable(exc):
                 raise LLMProviderError(
                     f"{active_provider} call failed on model '{active_model}': {exc}"
                 ) from exc
             if attempt < max_retries:
-                sleep_fn(base_delay * (2**attempt))
+                parsed_delay = _parse_retry_delay_seconds(exc)
+                delay = max(
+                    base_delay * (2**attempt),
+                    (parsed_delay + 1.0) if parsed_delay is not None else 0.0,
+                )
+                waited_delays.append(delay)
+                sleep_fn(delay)
 
     status = _extract_status_code(last_exc) if last_exc else 429
     raise RateLimitError(

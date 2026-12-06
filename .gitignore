@@ -19,6 +19,8 @@ env/
 .cache/
 cache/
 outputs/
+results/*.json
+!results/sample_*.json
 *.pdf
 *.html
 !report/templates/*.html

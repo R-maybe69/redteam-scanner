@@ -128,6 +128,40 @@ def test_simulated_rate_limit_retries_then_succeeds(tmp_path):
     assert sleeps == [1.0, 2.0]
 
 
+def test_simulated_rate_limit_uses_retry_delay_from_error(tmp_path):
+    attempts = {"count": 0}
+    sleeps = []
+
+    def rate_limit_with_hint(**_):
+        attempts["count"] += 1
+        if attempts["count"] == 1:
+            raise genai_errors.APIError(
+                429,
+                {
+                    "error": {
+                        "code": 429,
+                        "message": "Quota exceeded. Please retry in 12.5s.",
+                        "status": "RESOURCE_EXHAUSTED",
+                    }
+                },
+            )
+        return SimpleNamespace(text="Recovered after hint")
+
+    client = _FakeGeminiClient(rate_limit_with_hint)
+    cfg = _make_config(tmp_path, provider="gemini")
+    res = chat_with_meta(
+        "Hello",
+        config=cfg,
+        client=client,
+        max_retries=2,
+        base_delay=1.0,
+        sleep_fn=sleeps.append,
+    )
+    assert res.text == "Recovered after hint"
+    assert res.retry_delays == (13.5,)
+    assert sleeps == [13.5]
+
+
 def test_simulated_rate_limit_exhausted_raises_clear_error(tmp_path):
     sleeps = []
     req = httpx.Request("POST", "https://api.groq.com/openai/v1/chat/completions")
