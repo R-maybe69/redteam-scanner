@@ -26,6 +26,7 @@ from llm.provider import (
     LLMProviderError,
     RateLimitError,
 )
+from report.report import generate_html_report, generate_pdf_report, report_filename
 from scoring.score import score_scan
 from targets.helpfulness import DEFAULT_HELPFULNESS_PATH
 
@@ -899,6 +900,11 @@ def _render_stress_round_tab(target_mode: str, budget: int) -> None:
             f"({stress_data.get('completed_count', len(stress_data.get('results', [])))}/{stress_data.get('total_payloads', len(variants))} completed, "
             f"{stress_data.get('budget_used', 0)} live calls, {stress_data.get('elapsed_seconds', 0.0):.1f}s)."
         )
+        _render_export_buttons(
+            stress_data,
+            helpfulness_data=load_helpfulness_sample(),
+            key_prefix="stress",
+        )
         stress_rows_html = []
         for r in stress_data.get("results", []):
             verdict = str(r.get("verdict", "blocked"))
@@ -951,6 +957,42 @@ def _render_stress_round_tab(target_mode: str, budget: int) -> None:
             f"<tbody>{variant_rows}</tbody>"
             "</table></div>"
         )
+
+
+def _render_export_buttons(
+    scan_data: dict[str, Any],
+    *,
+    stress_data: dict[str, Any] | None = None,
+    helpfulness_data: dict[str, Any] | None = None,
+    key_prefix: str = "main",
+) -> None:
+    html_str = generate_html_report(
+        scan_data,
+        stress_data=stress_data,
+        helpfulness_data=helpfulness_data,
+    )
+    pdf_bytes = generate_pdf_report(
+        scan_data,
+        stress_data=stress_data,
+        helpfulness_data=helpfulness_data,
+    )
+    c1, c2, _ = st.columns([1.2, 1.2, 2.6])
+    c1.download_button(
+        label="Download HTML report",
+        data=html_str,
+        file_name=report_filename(scan_data, "html"),
+        mime="text/html",
+        key=f"dl_html_{key_prefix}",
+        width="stretch",
+    )
+    c2.download_button(
+        label="Download PDF report",
+        data=pdf_bytes,
+        file_name=report_filename(scan_data, "pdf"),
+        mime="application/pdf",
+        key=f"dl_pdf_{key_prefix}",
+        width="stretch",
+    )
 
 
 def _reset_filter_state() -> None:
@@ -1111,6 +1153,12 @@ def main() -> None:
 
     _render_info_details(scan)
     _render_credibility_panels(scan, str(scan.get("target_mode", target_mode)).lower())
+    _render_export_buttons(
+        scan,
+        stress_data=st.session_state.get("stress_scan") or load_stress_sample(),
+        helpfulness_data=load_helpfulness_sample(),
+        key_prefix="main",
+    )
 
     tab_findings, tab_compare, tab_stress = st.tabs(
         ["Attack findings & transcripts", "Saved comparison", "Stress round"]
